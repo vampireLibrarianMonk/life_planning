@@ -929,3 +929,110 @@ mid-suite, which had caused the `BountyLog` mapper failures seen in CI.
 regions, validate a real phone video in Safari and DuckDuckGo, clean up that
 test media, and separately design/test the narrowly scoped WAF body-rule
 exception before restoring those managed rules from global `COUNT` to `BLOCK`.
+
+---
+
+## Account audit trail: migrate to a Life Plan trail, then delete the house trail (not started)
+
+**Why:** the only CloudTrail trail in the account is `house-planner-management`
+(home region us-east-1). It logs management events for the whole account,
+including Life Plan's IAM, App Runner, and S3 changes, but it's named for and
+encrypted by the retired housing project. The other housing resources were
+deleted on 2026-12-02. This trail was kept on purpose so audit logging doesn't
+lapse. Order matters: create the replacement first, confirm it's delivering,
+then delete the old one.
+
+**Current house resources (as of 2026-12-02):**
+- Trail `house-planner-management`. Digest files exist (for example, for
+  eu-west-2), which suggests it's multi-region with log-file validation on.
+  Confirm this with `describe-trails` before copying the settings.
+- Log bucket `aws-cloudtrail-logs-809784555426-150e9705`. Its size and
+  lifecycle haven't been measured. A recursive `s3 ls` on it is slow, so use
+  S3 Storage Lens or the `BucketSizeBytes` CloudWatch metric instead.
+- KMS key `alias/house` (`0f84aa1d-fbcc-403a-82a2-9d0de1e57f10`). Its key
+  policy grants CloudTrail encrypt and describe permissions. Nothing else uses it.
+
+### Step 1: create the Life Plan trail
+1. Create the log bucket `life-planning-cloudtrail-<suffix>` in us-east-1 with:
+   Block Public Access on, SSE-KMS, the standard CloudTrail bucket policy
+   (`s3:GetBucketAcl` + `s3:PutObject` for `cloudtrail.amazonaws.com`, with an
+   `aws:SourceArn` condition on the new trail), tag `project=life-planning`,
+   and a lifecycle rule (for example, Glacier after 90 days, expire after 1 year).
+2. Choose the encryption key. Either reuse `alias/life-planning`
+   (`5fde3a41-…`) by adding the CloudTrail statements to its key policy, or
+   create a dedicated `alias/life-planning-trail`. Reusing avoids $1 a month.
+   A dedicated key keeps the trail's blast radius separate from the app's.
+   **Do not** use the multi-region app key (`mrk-4e4c…`).
+3. Create the trail `life-planning-audit` with the same settings as the old
+   one: multi-region, global service events, log-file validation, and
+   management events (read+write). Data events stay off for cost. Tag it
+   `project=life-planning`. Run `start-logging`.
+4. Record the trail ARN, bucket, and key in `.arn-env` and in
+   `deploy/DEPLOYMENT_STEPS.md`.
+
+### Step 2: verify the new trail before touching the old one
+- `get-trail-status` shows `IsLogging=true` and a recent `LatestDeliveryTime`.
+- Make a harmless API call, then confirm a new `.json.gz` object lands in the
+  new bucket within about 15 minutes.
+- `validate-logs` passes once the first digest file appears (about 1 hour).
+- Life Plan health is unaffected: `/api/alive` returns 200.
+
+### Step 3: delete the house trail resources (only after Step 2 passes)
+1. `stop-logging`, then `delete-trail --name house-planner-management`.
+2. Decide whether to keep the old logs. If any are worth keeping, copy them
+   into the new bucket under an `archive/house-planner/` prefix first. The
+   default is not to keep them: the 90-day CloudTrail Event History still
+   covers recent activity.
+3. Empty the bucket (check versioning and Object Lock first; delete all object
+   versions if versioning is on), then delete
+   `aws-cloudtrail-logs-809784555426-150e9705`.
+4. Run `schedule-key-deletion` on `alias/house` with a 7-day pending window.
+   That window lets you cancel if something unexpected still depends on it.
+   Delete the alias.
+5. Run a final check with `list-trails`: exactly one trail,
+   `life-planning-audit`, logging.
+
+**Don't touch:** IAM user `house-user` (it's the operator CLI identity, kept on
+purpose) and the `CDKToolkit` stack (needed to host the housing app under a
+`my-deployment.com` subdomain).
+
+**Cost:** roughly neutral. The first copy of management events is free. The
+costs are S3 storage plus $1 a month per KMS key. Deleting `alias/house` and
+reusing the Life Plan key saves about $1 a month.
+
+**Related cleanup already done 2026-12-02:** secure-messenger EC2, Elastic IP,
+and VPC; confluence-test EC2; `flanigan-*` stacks (deleted using
+`--role-arn` with the current CDK exec role, because the original role no
+longer exists); the DynamoDB tables; 8 houseplanner buckets; the
+`housing-planner.com` zone. The houseplanner and icd-writer secrets are
+scheduled for deletion on 2026-12-09 and backed up to
+`~/Downloads/aws-secrets-backup-20261202/`.
+
+---
+
+## us-west-2 is running an older image than us-east-1 (found 2026-12-02)
+
+**State:** us-east-1 runs `20261123-232920` (`sha256:62ff2ac…`), which includes
+PR #18 (CSP fix) and PR #19 (printable evidence). The same image's deploy to
+us-west-2 on 2026-11-23 at 23:31 UTC failed App Runner's `/api/alive` health
+check ("Container exit code: 1") and rolled back. us-west-2 still runs
+`20261123-144107` (`sha256:7eabe58…`). If east fails over, users get the older
+build, and PR #19 added database columns that the older code doesn't know about.
+
+**Next steps:**
+1. Find the startup error. The only errors in the west application log during
+   that window are Litestream `s3:DeleteObject` AccessDenied messages, which
+   also appear on healthy east instances. So the crash reason probably isn't in
+   that log. Likely suspects: PR #19's `database.py` migration running on west,
+   where the DB is restored from east's Litestream replica, or a startup import
+   needing a setting west doesn't have.
+2. Reproduce locally by starting the `62ff2ac` image against a copy of the
+   west-restored DB.
+3. Fix, redeploy both regions with `build_push.sh`, and confirm both regions
+   report the same digest.
+
+**Related:** the Litestream `l0 retention enforcement failed` errors are
+expected. The instance role intentionally has no `s3:DeleteObject` on the DB
+buckets (Object Lock protection). They add CloudWatch log volume, though.
+Consider lowering Litestream's log level or adjusting its retention setting so
+it stops trying to delete.

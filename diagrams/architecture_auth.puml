@@ -13,8 +13,8 @@ participant "Secrets Manager\n(JWT secret)" as sec
 b -> api : POST /api/auth/login  (username, password)
 api -> api : throttle by IP+username\n(10 / 5 min → 429)
 api -> db : fetch user, bcrypt verify
-api -> sec : sign JWT (HS256, 2h TTL)
-api --> b : Set-Cookie: lp_auth\n(HttpOnly · Secure · SameSite=strict)
+api -> sec : sign JWT (HS256, 30-day TTL)
+api --> b : Set-Cookie: lp_auth\n(HttpOnly · Secure · SameSite=strict,\nmax-age = token TTL)
 note right of b
   Token is NOT readable by JS.
   Same generic 401 for bad user,
@@ -24,6 +24,12 @@ end note
 == Authenticated request ==
 b -> api : GET /api/profiles/{id}/...\n(cookie sent automatically)
 api -> api : extract_token()\ncookie first, Bearer header fallback
+api -> db : token "tv" == user.token_version?\n(logout / password change bumps it → 401)
+note right of api
+  Unsafe methods (POST/PUT/PATCH/DELETE)
+  with a foreign Origin header are
+  rejected (server-side CSRF check).
+end note
 api -> guard : require_profile_access(id)
 guard -> db : role + ownership check
 alt authorized

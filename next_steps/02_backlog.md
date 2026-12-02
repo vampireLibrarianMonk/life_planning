@@ -1,29 +1,73 @@
 # Backlog — larger features
 
-Captured 2026-10-23, updated 2026-11-09. Feature-level items beyond the
+Captured 2026-10-23, updated 2026-12-02. Feature-level items beyond the
 provisioning work (see `01_user_provisioning.md`).
 
-**Current state:**
-- **#1 Manager's Dashboard** — specced, not built. No blockers; ready to start.
-- **#2 Child Development (Early Growth Markers)** — ✅ **BUILT & LIVE (2026-10-27).**
-  Dashboard section below Life Maps; age-group cards → objective CRUD + marks +
-  accomplishment photos + private worries note + print stage sheet. Backend +
-  frontend shipped; e2e verified green against the live deploy.
-- **#3 Lineage bounty track** — reframed (2026-10-27): the Heritage pillar
-  ALREADY covers lineage (family tree, ancestor research, migration map,
-  artifacts), so NOT a new pillar — at most a small bounty-track enrichment of
-  Heritage. Pending owner decision on whether it's worth adding.
-- **#4 Automated cross-region failover** — DESIGN-ONLY; "don't build" stands.
-- **#5 Child Media / Gallery / Contacts / Messaging (v6)** — IN PROGRESS. See the
-  dedicated section below for the pass-by-pass status. Gallery (photo+video,
-  direct-to-S3) is BUILT & LIVE; Contacts + method verification are built on an
-  UNMERGED branch; Email/SMS/Bedrock centers are NOT built and gated on provider
-  provisioning (SES production access, A2P 10DLC).
+## START HERE when you come back
+
+Do these in order before starting new work.
+
+1. **Sync.** `git fetch --all --prune`, check out `master`, `git pull`. Merge
+   `docs/audit-2026-12` first if it's still open: it has the 2026-12-02 docs
+   audit, the us-west-2 fix record, and this section.
+2. **Security scan.** Run every gate on the whole repo, not just changed files:
+   ```bash
+   pre-commit autoupdate --freeze      # optional: refresh hook pins, review the diff
+   pre-commit run --all-files          # gitleaks, bandit, pip-audit, npm-audit, hadolint, ruff, mypy, ...
+   scripts/trivy_local.sh              # builds the image; Trivy HIGH/CRITICAL, same flags as CI
+   scripts/npm_audit_prod.sh           # production npm dependencies only
+   ```
+   - **Known local blocker:** pip-audit's hook venv uses the system Python
+     3.10, which can't resolve `Pillow==13.0.0` (needs 3.11+). Fix it by adding
+     `language_version: python3.12` to the pip-audit hook in
+     `.pre-commit-config.yaml`, then `pre-commit clean` and rerun. Until then,
+     pip-audit only runs in CI. Don't skip it with `SKIP=` without recording why.
+   - Review every new `.trivyignore` or `--ignore-vuln` entry against its
+     stated reason. Remove an entry once a fixed version exists.
+   - Fix findings on a branch and open a PR. CI must show all 4 checks green.
+3. **Check AWS state.** Run these quick, read-only checks:
+   - Both App Runner services `RUNNING` on the **same** image digest.
+     As of 2026-12-02 both run `sha256:62ff2ac…` (`20261123-232920`).
+   - `https://life-planning.my-deployment.com/api/alive` returns 200.
+   - Both Route 53 health checks are healthy.
+   - Cost Explorer: did the WAF `Resource` and `Request-Base` line items that
+     appeared 2026-12-01 persist? If WAF is above $35/month, start the
+     CloudFront comparison (see "WAF cost" below).
+4. **Secrets backup.** The houseplanner and icd-writer secrets are scheduled
+   for permanent deletion on 2026-12-09 (restorable until then with
+   `aws secretsmanager restore-secret`). Their plaintext backups are in
+   `~/Downloads/aws-secrets-backup-20261202/`. Move them to a password manager
+   or delete them.
+
+## Current state (2026-12-02)
+
+- **Live in both regions:** Gallery (photo/video, S3 multipart uploads),
+  Contacts + verification, Email Center (SES, SNS delivery events, optional
+  Bedrock drafts, off in prod), printable development evidence (PR #19).
+  Version 0.7.1, with PRs #18 and #19 unversioned.
+- **Highest priority, reliability:** the us-west-2 database restore can come up
+  malformed (see "us-west-2 deploy failure" at the end of this file). It's
+  fixed for now by a redeploy, but the cause (two writers in the west DB
+  bucket) is still there. Do follow-ups 1 to 3 before the next deploy.
+- **Next feature:** SMS Center (Pass 6), blocked on A2P 10DLC registration.
+- **Ops:** CloudTrail migration to a Life Plan trail, then deletion of the
+  house trail (plan near the end of this file).
+- **#1 Manager's Dashboard:** specced, not built.
+- **#3 Lineage bounty track:** waiting on your decision.
+- **#4 Automated cross-region failover:** design only; "don't build" stands.
+
+## WAF cost (decided 2026-12-02)
+
+- November WAF was $23.63, the largest Life Plan cost. The Route 53 health
+  checks were cut from 8 checker regions to 3 (done 2026-12-02).
+- Moving the App Runner host-block rule into the app was deferred. It saves
+  about $4/month, and it would be wasted work if CloudFront happens.
+- Rule: consider CloudFront plus a single global WAF only if WAF stays above
+  $35/month.
 
 > **Note on numbering:** a separate parked item, "Lesson-plan visibility rework
 > (child + LLM eval)", lives on branch `docs/lesson-visibility-backlog` (not yet
-> merged) and is also labelled #5 there. Reconcile the numbers when that branch
-> and `feat/contacts-and-docs` both land on master.
+> merged) and is also labelled #5 there. Reconcile the numbers when it lands.
 
 ---
 
@@ -501,7 +545,7 @@ Per owner: `pmflani@gmail.com` (email) and `540-209-0256` (phone) are the
 testing data points. Kept only in local/dev usage, NOT committed as real PII in
 source. `pmflani@gmail.com` is SES-send-capable (proven 2026-11-09).
 
-### RESUME-TONIGHT STATE (2026-11-09 morning)
+### RESUME STATE (2026-11-09, historical; superseded by START HERE at the top)
 
 - **Branch `feat/contacts-and-docs`** — still UNMERGED, UNPUSHED. Commits: docs
   0.6.0, Pass 4 backend, Pass 4 UI, dual-method+subtypes, verification flow,

@@ -3,6 +3,30 @@
 All notable released changes are recorded here. The canonical application
 version remains the first line of [`VERSION`](VERSION).
 
+## [Unreleased]
+
+Merged to `master` after 0.7.1 but not yet given a version number.
+
+### Added
+
+- Printable development evidence (PR #19). A Child Development stage sheet can
+  end with an opt-in evidence appendix: up to two photos and one video per
+  objective, picked from the child's Gallery. Videos print as a cover card with
+  a login-protected link back into the app. Uploads are checked by SHA-256, so
+  a file already in the child's Gallery is reused instead of stored twice.
+
+### Fixed
+
+- The Content Security Policy now allows the browser's S3 multipart upload
+  requests (`connect-src https://*.s3.amazonaws.com`) (PR #18).
+
+### Deployment status
+
+- us-east-1 runs image `20261123-232920` (`sha256:62ff2ac…`), built from this
+  code. The same image failed its health check in us-west-2 on 2026-11-23
+  (container exit code 1) and App Runner rolled back, so us-west-2 still runs
+  `20261123-144107` (`sha256:7eabe58…`). See `next_steps/02_backlog.md`.
+
 ## [0.7.1] - 2026-11-23
 
 ### Fixed
@@ -37,3 +61,12 @@ version remains the first line of [`VERSION`](VERSION).
 - Added contacts/recipient directory, media share grants, contact verification,
   and the messaging foundation. See [`VERSION`](VERSION) for the complete
   historical ledger.
+- Released under 0.7.0 after the initial tag (PRs #7 to #15, 2026-11-10 to
+  2026-11-22): the Email Center (drafts, role-based disclosure rules, exact
+  preview, per-recipient SES sends, delivery/bounce/complaint events through
+  signed SNS, suppression, daily send cap, optional Bedrock drafts); the SNS
+  signature fix for messages with a Subject; First Solo Transit and Transit
+  Apprentice milestones and bounties; Child Development domain editing, CDC
+  crosswalk, alternating-legs and verbal-command/danger-awareness milestones;
+  30-day sessions with a clear session-expired message; presigned upload URLs
+  extended from 15 minutes to 1 hour; Litestream 0.5.18.

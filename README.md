@@ -1,6 +1,6 @@
 # Life Plan Tracker
 
-Lifetime development tracker (0–35) for children. Tracks 14 development pillars (Spiritual, Character, Life Navigation, Financial, Education & Career, Life Skills, Resilience, Heritage & Language, Inheritance & Stewardship, Family Economy, Civic & Institutional, Scientific Method, Catholic Formation, Secular Sacred), a behavior-gated family economy with bounties and wishlist, and 590 pre-loaded milestones. Accounts for prefrontal cortex maturation differences by sex. FastAPI + React. Self-hosted.
+Lifetime development tracker (0–35) for children. Tracks 14 development pillars (Spiritual, Character, Life Navigation, Financial, Education & Career, Life Skills, Resilience, Heritage & Language, Inheritance & Stewardship, Family Economy, Civic & Institutional, Scientific Method, Catholic Formation, Secular Sacred), a behavior-gated family economy with bounties and wishlist, and 592 pre-loaded milestones. Accounts for prefrontal cortex maturation differences by sex. FastAPI + React. Self-hosted.
 
 The dashboard answers one question: **"Is this child becoming a wise, capable, kind, and independent person?"**
 
@@ -138,7 +138,7 @@ The database (`life_plan.db`) persists between restarts. Do not delete it unless
 
 1. Log in as admin
 2. Click **+ New Profile** and enter the child's name and date of birth
-3. The system automatically seeds 590 milestones and 209 bounties across all 14 pillars from the planning documents
+3. The system automatically seeds 592 milestones and 211 bounties across all 14 pillars from the planning documents
 4. Click the profile card to enter the Lifetime Development Dashboard
 
 ### Navigating the Dashboard
@@ -150,7 +150,7 @@ After selecting a profile, you see:
 - **Core Metric** — the one question the whole system answers
 - **14 pillar cards** with progress bars showing completion percentage (filterable)
 - **Child Development** — an early-childhood section (ages ~2 months–5 years) just below Life Maps: activate age groups, mark objectives (not yet / emerging / practicing), attach accomplishment photos, keep a private parent/child "questions & worries" note, and print a stage sheet for a pediatrician visit. A gentle, non-diagnostic guide — not a test or screen.
-- **Programs & Economy** — Bounty Board + Programs card (14 structured tracks)
+- **Programs & Economy** — Bounty Board + Programs card (17 structured tracks)
 - **Discernment & Reflections** — 10 category cards (Health, Math, Science, Civics, Relationships, Faith, Tradition, Law, Network, Calling)
 
 ### Working with Pillars
@@ -229,8 +229,44 @@ or remove them.
 
 > **Sharing media:** media is sent as **expiring, revocable share links**, not
 > as public files — so a photo or video opens for the recipient but the original
-> stays private and access can be withdrawn. (Email/SMS *sending* of these links
-> is in progress; see `next_steps/02_backlog.md` #5.)
+> stays private and access can be withdrawn. The Email Center (below) sends
+> these links today; SMS sending is planned (`next_steps/02_backlog.md`, Pass 6).
+
+### Email Center (parent accounts only)
+
+Open it from a child's **Gallery**. It sends a short update about that child to
+people in the Contacts directory.
+
+- **Compose from what you pick.** Choose recipients, the facts to include
+  (milestones, development objectives), and any photos or videos. Nothing is
+  added automatically. Private worries and notes are never included.
+- **Role-based limits.** Each recipient's role has its own template and allowed
+  content. For example, a Family contact can't be sent therapy or diagnosis
+  details. Clinical and family recipients go in separate drafts.
+- **Exact preview, then explicit send.** The preview shows each recipient,
+  the subject, the body, and which photos are attached versus sent as links.
+  Photos attach only while the whole message stays under 10 MiB. Videos and
+  larger images go as share links that expire after 7 days.
+- **One email per recipient.** Group sends go out individually, so nobody sees
+  anyone else's address.
+- **Honest status.** "Submitted" means SES accepted the message. Delivered,
+  bounced, and complaint statuses come from SES events. Addresses that bounce
+  or complain are suppressed. There is no inbox; this is outbound only.
+- **Daily cap.** Sending stops at 200 emails a day by default
+  (`EMAIL_DAILY_SEND_CAP`).
+- **Optional AI draft.** When `BEDROCK_DRAFT_ENABLED=1`, an **Assemble Draft**
+  action writes a draft from the facts you selected (Amazon Bedrock, default
+  model Nova Lite, 25 drafts a day by default). You still review and send it
+  yourself. This is off unless enabled.
+
+### Printable development evidence
+
+On **Child Development**, an age group's printed stage sheet can include an
+evidence appendix after the checklist. Evidence is opt-in per objective: up to
+two photos and one video, chosen from the child's Gallery. Videos print as a
+cover card with a link back into the app (login required), never a public or
+S3 link. Uploading a file that's already in the child's Gallery offers to reuse
+it instead of storing a copy.
 
 ### Bounty Board (Family Economy)
 
@@ -264,7 +300,7 @@ Both enforce the same rule: **what you did, not what you could do.**
 
 ### Programs
 
-14 structured bounty tracks, each with phased progression and a completion reward:
+17 structured bounty tracks, each with phased progression and a completion reward:
 
 | Program | Phases | Completion Reward |
 |---------|--------|-------------------|
@@ -282,6 +318,7 @@ Both enforce the same rule: **what you did, not what you could do.**
 | ⛰️ Ten Commandments Formation | 4 (Learn → Deep Study → Applied Ethics → Teach) | $950 |
 | 🌐 Foreign Influence & Democratic Discernment | 5 (Advertising → Media → Elections → Policy → Teaching) | $335+ |
 | 🏆 Sportsmanship & Competitive Character | 5 (Rules → Lose Well → Win Well → Lead → Full Arc) | $265 |
+| ✍️ Speculative Writing & Consequence Fiction | 3 tracks (Rome Sweet Rome, Black Mirror, Temple Clearing), Bronze → Platinum | $100 per track final project |
 | ⚖️ Just War Ethics | 5 (Fair Fight → Judging Cases → Both Sides → Refusal & Restraint → Teach) | $150 (Diamond) |
 | 🏰 City of God (Spiritual Warfare) | 5 (Two Loves → Ordo Amoris → Spot the Accuser → Defend the Rungs → Guard the House) | $150 (Diamond) |
 
@@ -362,7 +399,11 @@ life_plan/
 │   ├── 24_return_restoration_breakaway.md
 │   ├── 25_society_fabric_forgiveness_sacrifice_providence.md
 │   ├── 26_revolutionary_minds_primary_source_immersion.md
-│   └── IMPLEMENTATION_NOTES.md
+│   ├── 27_power_coalitions_institutions.md
+│   ├── 30_augustinian_just_war.md
+│   ├── 31_augustinian_spiritual_warfare.md
+│   ├── IMPLEMENTATION_NOTES.md
+│   └── playwright_cd_walkthrough.md  # Child Development screen-capture guide
 ├── diagrams/                        # PlantUML source + rendered PNGs
 │   ├── poster_lifetime_map.puml     # Full 0–35 overview (.png, .svg)
 │   ├── brain_maturation.puml        # PFC maturation by sex
@@ -374,7 +415,11 @@ life_plan/
 │   ├── eligibility.puml             # Behavior-gated tier calculation
 │   ├── programs_overview.puml       # Structured program tracks
 │   ├── heritage_identity.puml       # Heritage domains
-│   └── financial_targets.puml       # Investment education timeline
+│   ├── financial_targets.puml       # Investment education timeline
+│   ├── poster_*.puml                # Pillar-pair posters shown in Overview
+│   ├── architecture_deployment.puml # Dual-region AWS deployment
+│   ├── architecture_auth.puml       # Login, session cookie, authorization
+│   └── architecture_failover.puml   # Regional failover + gated fail-back
 └── app/
     ├── backend/
     │   ├── main.py                  # FastAPI entry point
@@ -382,11 +427,15 @@ life_plan/
     │   ├── schemas.py               # Pydantic request/response schemas
     │   ├── auth.py                  # JWT + role-based access
     │   ├── database.py              # DB connection
-    │   ├── seed_data.py             # 590 milestones + 209 seeded bounties
+    │   ├── seed_data.py             # 592 milestones + 211 seeded bounties
     │   ├── research_topics.py       # Topic banks for saint/paradox/effect
-    │   ├── programs.py              # Program definitions (14 structured tracks)
+    │   ├── programs.py              # Program definitions (17 structured tracks)
     │   ├── program_phases.py        # Phase labels per program tier
     │   ├── requirements.txt
+    │   ├── notify.py                # Email/SMS senders (console, SES, AWS SMS)
+    │   ├── email_center.py          # Email templates + disclosure policy + MIME budget
+    │   ├── sns_verify.py            # SNS signature verification for SES events
+    │   ├── storage.py               # Local disk / S3 storage + presigned URLs
     │   ├── uploads/                 # User-uploaded event attachments (auto-created)
     │   └── routes/
     │       ├── users.py             # Auth + user management
@@ -398,7 +447,14 @@ life_plan/
     │       ├── docs.py              # Pillar guide content (filtered markdown from docs/)
     │       ├── discernment.py       # Discernment journal CRUD (10 categories)
     │       ├── discernments.py      # Life-path discernments (career, vocation, education)
-    │       └── lessons.py           # Lesson plans (transcript-based study + responses)
+    │       ├── lessons.py           # Lesson plans (transcript-based study + responses)
+    │       ├── child_development.py # Early-childhood age groups, objectives, print evidence
+    │       ├── gallery.py           # Child media Gallery (buffered + multipart direct upload)
+    │       ├── contacts.py          # Contacts, groups, verification, media share links
+    │       ├── email_center.py      # Drafts, preview, send, sent history, AI draft
+    │       ├── email_events.py      # SES delivery/bounce/complaint events via SNS
+    │       ├── archive.py           # Profile export/archive
+    │       └── demo.py              # Demo profile
     └── frontend/
         ├── index.html
         ├── package.json
@@ -408,6 +464,13 @@ life_plan/
             ├── main.jsx
             ├── components/
             │   ├── AvatarCrop.jsx       # Circular avatar crop modal
+            │   ├── ChildDevelopment.jsx # Early-childhood objectives + printable evidence
+            │   ├── Contacts.jsx         # Contacts directory + verification
+            │   ├── EmailCenter.jsx      # Compose, preview, send
+            │   ├── Gallery.jsx          # Photos/videos per child
+            │   ├── ForbiddenToast.jsx   # 403 / session-expired toast
+            │   ├── ReadOnlyBanner.jsx   # Read-only account banner
+            │   ├── RegionFailoverBanner.jsx # Shown during regional failover
             │   └── MiniMarkdown.jsx     # Lightweight markdown renderer
             ├── services/
             │   ├── auth.js

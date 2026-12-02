@@ -18,6 +18,35 @@ code edits are needed to switch.
 All of this lives in `app/backend/config.py` and `app/backend/storage.py`. The
 rest of the app never branches on the mode, so the two paths stay identical.
 
+## Other environment variables
+
+These are independent of `DEPLOY_MODE`. Defaults come from the code.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `DATABASE_URL` | `sqlite:///<backend>/life_plan.db` | SQLAlchemy URL. Point local test servers at a writable file. |
+| `DB_REPLICA_BUCKET` | (unset) | S3 bucket Litestream replicates the SQLite DB to (AWS). |
+| `PRESIGN_TTL_SECONDS` | `3600` | Lifetime of presigned S3 URLs, in seconds. |
+| `SECRET_KEY_PREVIOUS` | (unset) | Previous JWT key, accepted during a key rotation. |
+| `NOTIFY_EMAIL_BACKEND` | `console` | `console` prints emails (dev); `ses` sends through SES. |
+| `SES_SENDER` | (unset) | From address, e.g. `no-reply@life-planning.my-deployment.com`. Falls back to `NOTIFY_EMAIL_FROM`. |
+| `SES_CONFIG_SET` | (unset) | SES configuration set for delivery/bounce/complaint events (prod: `life-planning`). |
+| `EMAIL_DAILY_SEND_CAP` | `200` | Email Center sends allowed per day. |
+| `NOTIFY_SMS_BACKEND` | `console` | `aws` once texting (A2P 10DLC) is provisioned. |
+| `NOTIFY_SMS_ORIGINATION` | (unset) | Origination number for SMS. |
+| `BEDROCK_DRAFT_ENABLED` | `0` | `1` turns on Email Center "Assemble Draft". |
+| `BEDROCK_MODEL_ID` | `amazon.nova-lite-v1:0` | Model used for AI drafts. |
+| `BEDROCK_REGION` | `AWS_REGION`, else `us-east-1` | Region for Bedrock calls. |
+| `BEDROCK_MAX_TOKENS` | `1200` | Output token cap per draft. |
+| `BEDROCK_DAILY_AI_CAP` | `25` | AI drafts allowed per day. |
+| `HEALTH_FORCE_FAIL` | `0` | `1` makes `/api/health` return 503 (failover drills). |
+| `ADMIN_FORCE_SYNC` | (unset) | `1` re-syncs the admin password from the secret at boot. |
+
+Production (both regions) sets: `ADMIN_SECRET_ARN`, `AWS_REGION`,
+`DB_REPLICA_BUCKET`, `DEPLOY_MODE`, `JWT_SECRET_ARN`, `NOTIFY_EMAIL_BACKEND`,
+`PRESIGN_TTL_SECONDS`, `SES_CONFIG_SET`, `SES_SENDER`, `UPLOADS_BUCKET`.
+Bedrock drafting is not enabled in production.
+
 ## Local development
 
 ```bash

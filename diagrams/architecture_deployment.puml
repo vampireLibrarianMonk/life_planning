@@ -6,7 +6,7 @@ title Life Plan Tracker — Dual-Region Deployment (active / passive)
 actor "Family\n(admin · child · readonly)" as user
 
 cloud "Route 53" as r53 {
-  rectangle "life-planning.my-deployment.com\nfailover record + health checks" as dns #E8F0FF
+  rectangle "life-planning.my-deployment.com\nfailover record + health checks\n(30 s interval, 3 checker regions)" as dns #E8F0FF
 }
 
 package "us-east-1  —  PRIMARY (active)" as east #F4F6FF {
@@ -31,6 +31,9 @@ package "us-west-2  —  STANDBY (warm)" as west #FFF9F3 {
 
 rectangle "Secrets Manager\nadmin creds · JWT secret\n(replicated e→w)" as sec #EAF7EE
 rectangle "KMS multi-region key\nalias/life-planning-mr" as kms #EAF7EE
+rectangle "Amazon SES (us-east-1)\nconfig set life-planning\nverification + Email Center" as ses #EAF7EE
+rectangle "SNS life-planning-email-events\n(delivery · bounce · complaint)" as sns #EAF7EE
+rectangle "Amazon Bedrock\n(optional AI draft, off by default)" as brk #F2F2F2
 
 user --> dns : HTTPS
 dns ==> wafE : PRIMARY (healthy)
@@ -41,6 +44,10 @@ appE ..> sec
 appW ..> sec
 s3E ..> kms : encrypt/decrypt
 s3W ..> kms
+appE ..> ses : send email
+ses ..> sns : events
+sns ..> appE : signed POST /api/email/events
+appE ..> brk : Assemble Draft
 
 legend bottom
   Single-writer SQLite; only the routed region writes. DNS failover is the switch.

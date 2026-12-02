@@ -67,7 +67,7 @@ digest a service still points at).
 | WAF web ACL | `life-planning-waf` (regional, attached to the service) |
 | Custom domain | `life-planning.my-deployment.com` (App Runner managed TLS) |
 | SNS topic | `life-planning-alerts` (email: `pmflani@gmail.com`, confirmed 2026-10-27) |
-| Route 53 health check | east `/api/health` + west `/api/health` (failover pair) |
+| Route 53 health check | east `/api/health` + west `/api/health` (failover pair); HTTPS, 30 s interval, 3 checker regions (us-east-1, us-west-1, us-west-2; changed 2026-12-02 from the 8-region default to cut WAF request fees) |
 | CloudWatch alarms | `life-planning-east` + `life-planning-west` (HealthCheckStatus) → SNS |
 | Budget | `life-planning-monthly` ($70/mo → SNS) |
 

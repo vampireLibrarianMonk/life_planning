@@ -1010,29 +1010,41 @@ scheduled for deletion on 2026-12-09 and backed up to
 
 ---
 
-## us-west-2 is running an older image than us-east-1 (found 2026-12-02)
+## us-west-2 deploy failure, 2026-11-23 (fixed 2026-12-02)
 
-**State:** us-east-1 runs `20261123-232920` (`sha256:62ff2ac…`), which includes
-PR #18 (CSP fix) and PR #19 (printable evidence). The same image's deploy to
-us-west-2 on 2026-11-23 at 23:31 UTC failed App Runner's `/api/alive` health
-check ("Container exit code: 1") and rolled back. us-west-2 still runs
-`20261123-144107` (`sha256:7eabe58…`). If east fails over, users get the older
-build, and PR #19 added database columns that the older code doesn't know about.
+**What happened:** the 2026-11-23 deploy of `20261123-232920` to us-west-2
+crashed at startup. The container restored the SQLite DB from the west
+replica bucket, then the app's first query (`PRAGMA table_info("users")`
+inside `Base.metadata.create_all`) failed with `database disk image is
+malformed`. The container exited with code 1 and App Runner rolled back. West
+stayed on `20261123-144107` for 9 days.
 
-**Next steps:**
-1. Find the startup error. The only errors in the west application log during
-   that window are Litestream `s3:DeleteObject` AccessDenied messages, which
-   also appear on healthy east instances. So the crash reason probably isn't in
-   that log. Likely suspects: PR #19's `database.py` migration running on west,
-   where the DB is restored from east's Litestream replica, or a startup import
-   needing a setting west doesn't have.
-2. Reproduce locally by starting the `62ff2ac` image against a copy of the
-   west-restored DB.
-3. Fix, redeploy both regions with `build_push.sh`, and confirm both regions
-   report the same digest.
+**Fix:** on 2026-12-02 I restored both replicas locally with Litestream 0.5.18.
+Both passed `PRAGMA integrity_check` with identical row counts (1 profile, 689
+entries, 41 media). Redeploying the same image to west, with its 10 env vars
+preserved, then succeeded. Both regions now run `sha256:62ff2ac…`, and the
+west health check returns 200.
+
+**Likely cause (not proven):** the west DB bucket has two writers. S3 CRR
+copies east's Litestream files in, and west's own Litestream replicates into
+the same `life_plan.db/` path. The west bucket holds compacted files east
+doesn't have (for example, `0009/…-0003.ltx`), and on 2026-11-23 west's
+Litestream logged `non-contiguous transaction ids in input files` during
+compaction. A restore that ran mid-replication or mid-compaction can produce a
+malformed file. This is the split-brain risk already noted in
+`deploy/PHASE2_FAILOVER.md`.
+
+**Follow-ups (not done):**
+1. Stop west's Litestream from writing to the CRR target while it's the
+   standby. For example, have it replicate to a separate prefix, or run
+   `restore` only until promoted.
+2. `entrypoint.sh` runs `litestream restore … || true`, so a failed or partial
+   restore still boots the app. Instead, run `PRAGMA integrity_check` after the
+   restore, retry the restore once if it fails, and exit with a clear message.
+3. Have `build_push.sh` and `promote.sh` wait for each region's operation to
+   finish and fail loudly on `ROLLBACK_SUCCEEDED`. The 2026-11-23 rollback went
+   unnoticed because the script only prints the initial status.
 
 **Related:** the Litestream `l0 retention enforcement failed` errors are
 expected. The instance role intentionally has no `s3:DeleteObject` on the DB
 buckets (Object Lock protection). They add CloudWatch log volume, though.
-Consider lowering Litestream's log level or adjusting its retention setting so
-it stops trying to delete.

@@ -168,4 +168,4 @@ milestones, buckslip habit, 2 lesson plans.
 | 2026-11-22 | `7049bd5` | 30-day sessions + clear session-expired toast; presigned URL TTL 15 min → 1 h (PR #14, presign-TTL merge). |
 | 2026-11-22 | `9a3029d` | **v0.7.1** — merged resilient S3 multipart Gallery uploads (8 MiB signed parts, per-part retry, server-owned upload IDs, ordered-part + exact-size finalize verification, abort-on-delete), CI test isolation, and Docker OS security updates. |
 | 2026-11-23 | `55172b9` | CSP `connect-src` allows S3 multipart PUTs (PR #18). Unversioned. |
-| 2026-11-23 | `4917d29` | Printable development evidence appendix + SHA-256 upload de-duplication (PR #19). Unversioned. Live in us-east-1 only; the us-west-2 deploy failed its health check and rolled back. |
+| 2026-11-23 | `4917d29` | Printable development evidence appendix + SHA-256 upload de-duplication (PR #19). Unversioned. us-west-2 deploy failed on 2026-11-23 (malformed DB on restore) and succeeded on redeploy 2026-12-02; both regions now match. |

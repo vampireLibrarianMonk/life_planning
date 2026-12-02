@@ -22,10 +22,10 @@ Merged to `master` after 0.7.1 but not yet given a version number.
 
 ### Deployment status
 
-- us-east-1 runs image `20261123-232920` (`sha256:62ff2ac…`), built from this
-  code. The same image failed its health check in us-west-2 on 2026-11-23
-  (container exit code 1) and App Runner rolled back, so us-west-2 still runs
-  `20261123-144107` (`sha256:7eabe58…`). See `next_steps/02_backlog.md`.
+- Both regions run image `20261123-232920` (`sha256:62ff2ac…`). The first
+  us-west-2 deploy on 2026-11-23 crashed at startup with "database disk image
+  is malformed" while restoring the DB and rolled back. A redeploy of the same
+  image on 2026-12-02 succeeded with no code change.
 
 ## [0.7.1] - 2026-11-23
 

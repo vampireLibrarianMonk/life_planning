@@ -15,10 +15,10 @@ how it was built — not a plan. For the design rationale see
 > **ARN convention:** every resource's ARN/ID/name lives in the git-ignored
 > `.arn-env` file at the repo root — the single source of truth. Source it
 > before running any command: `set -a; . ./.arn-env; set +a`. `monitor.sh`
-> and `build_push.sh` rely on it. All 13 app resources are tagged
+> and `build_push.sh` rely on it. Every app resource is tagged
 > `project=life-planning` (activated as a cost-allocation tag) so spend can be
-> filtered in Cost Explorer; the Route 53 zone is intentionally untagged
-> (shared infra).
+> filtered in Cost Explorer. See "12. Cost-allocation tags" for the full list
+> and what is intentionally untagged.
 
 ---
 
@@ -263,8 +263,51 @@ Deleted the orphan ACM validation CNAME
 `_3cce7ec...app.housing-planner.com` in zone `Z02860032ZNCH6LLUL27W`.
 
 ### 12. Cost-allocation tags
-All 13 app resources tagged `project=life-planning`; the `project` tag
-activated in the Billing console. Route 53 zone intentionally excluded.
+Every Life Plan resource carries `project=life-planning`; the `project` tag is
+activated in the Billing console. AWS applies a newly activated or newly added
+tag to costs going forward only, so past months keep their old split.
+
+Tagged (checked 2026-12-11):
+- **App Runner** services, autoscaling configs, GitHub connection (both regions)
+- **ECR** repositories, **WAF** web ACLs (both regions)
+- **S3** buckets (4), **KMS** keys (app key + multi-region key and its replica)
+- **Secrets Manager** secrets (`life-planning/*`, both regions)
+- **Route 53** health checks (2), the `my-deployment.com` **hosted zone**, and
+  the `my-deployment.com` **domain registration**
+- **CloudWatch** alarms (3) and **log groups** (5: app and service logs in each
+  region, plus `aws-waf-logs-life-planning`)
+- **SNS** topics (`life-planning-alerts`, `life-planning-email-events`)
+- **SES** configuration set and identities
+- **IAM** roles (`life-planning-apprunner-instance`,
+  `life-planning-apprunner-ecr-access`, `life-planning-s3-crr`,
+  `life-planning-s3-batch-replication`). IAM roles cost nothing, but the tag
+  keeps ownership clear.
+
+The 2026-12-02 and 2026-12-11 cleanups added the log groups, SNS events topic,
+SES-daily-sends alarm, hosted zone, domain, and IAM role tags; they had been
+missed. Untagged log groups were the largest gap: about $12.60 a month.
+
+**Add the tag when creating anything new for this app.** To check for gaps:
+```bash
+for r in us-east-1 us-west-2; do
+  aws resourcegroupstaggingapi get-resources --region $r \
+    --tag-filters Key=project,Values=life-planning \
+    --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n'
+done
+# Log groups, SNS topics, CloudWatch alarms and IAM roles do not always appear
+# in that listing, so also run:
+aws logs describe-log-groups --region us-east-1 --query 'logGroups[?contains(logGroupName,`life-planning`)].logGroupName'
+```
+Then compare against Cost Explorer grouped by the `project` tag. Anything
+large with an empty tag value is a gap.
+
+**Not Life Plan and intentionally untagged:** account-level Cost Explorer API
+calls, the CloudTrail trail and its log bucket (account audit trail, replacement
+planned in `next_steps/02_backlog.md`), the Textract usage, and unrelated
+buckets.
+
+The `life-planning-monthly` budget ($70) filters on this tag, so other
+projects' spend (for example Textract) does not count against it.
 
 ---
 

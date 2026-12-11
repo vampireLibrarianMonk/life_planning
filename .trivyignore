@@ -3,26 +3,22 @@
 # genuinely-unfixable-or-not-exploitable items belong here; everything else
 # must be fixed, not suppressed.
 
-# --- Litestream bundled-binary findings (v0.5.18, latest release) ----------
-# Both CVEs live in the Go code INSIDE the third-party Litestream binary, not
-# in our application. Litestream v0.5.18 (2026-11-03) is the newest release and
-# ships with go-jose v4.1.4 + Go stdlib 1.26.10 — neither has an upstream
-# release carrying the fix yet. Building Litestream from source with a patched
-# Go toolchain is the only "fix" and is disproportionate for this app.
-# EXPOSURE: Litestream runs as a replication CLIENT inside the container; its
-# HTTP/1 server surface (CVE-2026-97054) is not exposed — App Runner only
-# publishes the app's port 8000. go-jose (CVE-2026-116587, DoS via crafted RSA
-# JWKs) parses only Litestream's own configuration/registry material, never
-# attacker-controlled input in our deployment.
-# REVISIT: on the next Litestream release — remove these entries, bump the
+# --- Litestream bundled-binary findings (v0.5.20, latest release) ----------
+# This CVE lives in the Go code INSIDE the third-party Litestream binary, not
+# in our application. Litestream v0.5.20 (2026-12-08) is the newest release and
+# still bundles go-jose v4.1.4; the fix is go-jose 4.1.6 and no upstream
+# release carries it yet. Building Litestream from source with a patched
+# dependency is the only "fix" and is disproportionate for this app.
+# EXPOSURE: go-jose (CVE-2026-116587, DoS via crafted RSA JWKs) parses only
+# Litestream's own configuration/registry material, never attacker-controlled
+# input in our deployment. Litestream runs as a replication CLIENT inside the
+# container and App Runner publishes only the app's port 8000.
+# REVISIT: on the next Litestream release — remove this entry, bump the
 # Dockerfile pin, re-verify. (Local check: scripts/trivy_local.sh)
-CVE-2026-97054
 CVE-2026-116587
 
-# --- Carried over from the v0.5.17 era: still present in the v0.5.18 binary ---
-# x/net v0.60.0 remains in the v0.5.18 build (fix is v0.62.0). Exposure
-# unchanged: Litestream parses no HTML — it is an S3 replication client only.
-CVE-2026-78661   # x/net/html — DoS via crafted HTML (Litestream parses no HTML; S3 client only)
+# History: v0.5.20 cleared CVE-2026-97054 (Go stdlib), CVE-2026-78661 (x/net)
+# and CVE-2026-116591 (klauspost/compress); their entries were removed.
 
 # --- Starlette CVEs whose ONLY fix is Starlette 1.x ---
 # FastAPI (even latest 0.120.x) pins `starlette<0.50.0`, so we cannot adopt the

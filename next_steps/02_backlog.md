@@ -50,10 +50,10 @@ Do these in order before starting new work.
   Contacts + verification, Email Center (SES, SNS delivery events, optional
   Bedrock drafts, off in prod), printable development evidence (PR #19).
   Version 0.7.1, with PRs #18 and #19 unversioned.
-- **Highest priority, reliability:** the us-west-2 database restore can come up
-  malformed (see "us-west-2 deploy failure" at the end of this file). It's
-  fixed for now by a redeploy, but the cause (two writers in the west DB
-  bucket) is still there. Do follow-ups 1 to 3 before the next deploy.
+- **Highest priority, reliability:** the us-west-2 standby serves stale data
+  after a failover and shares its DB bucket with a second writer, which can
+  silently drop the primary's writes. Fix designed and tested (Option C,
+  continuous follow); not built. See "us-west-2 standby" near the end.
 - **Next feature:** SMS Center (Pass 6), blocked on A2P 10DLC registration.
 - **Ops:** CloudTrail migration to a Life Plan trail, then deletion of the
   house trail (plan near the end of this file).
@@ -1058,6 +1058,83 @@ scheduled for deletion on 2026-12-09 and backed up to
 `~/Downloads/aws-secrets-backup-20261202/`.
 
 ---
+
+## us-west-2 standby: stale data and two writers (diagnosed 2026-12-11) — FIX NOT BUILT
+
+**This is the top reliability item. Read it before the next failover drill or any
+change to `entrypoint.sh`.**
+
+### What is wrong (proven 2026-12-11)
+
+1. **West serves stale data after a failover.** `entrypoint.sh` restores the DB
+   once at boot, then runs `litestream replicate`. It never re-reads east's
+   replica. Proven locally with Litestream 0.5.20: the primary wrote 50 rows; a
+   running standby sharing the same replica still had 1. After an east outage,
+   Route 53 sends traffic to west, which serves data as of west's last restart.
+   `deploy/PHASE2_FAILOVER.md` claims "continuous replay"; that is not true.
+   Today the gap is zero only because both regions restarted on 2026-12-11
+   (all 30 tables compared identical except Litestream's own `_litestream_seq`).
+2. **Two writers share the west DB bucket.** S3 CRR copies east's files in, and
+   west's own Litestream writes to the same `life_plan.db/` prefix. Evidence:
+   68 keys in the west bucket were written twice with different content (east
+   bucket: 10, all within 29 s, from deploy overlap). West adds a transaction on
+   every boot (txid 0x119 on 2026-12-11 exists only in west).
+3. **That can silently lose data.** Local test: when both writers wrote to the
+   same replica, a fresh restore returned west's rows and **none of the 38 rows
+   the primary wrote**, and the integrity check still said "ok".
+
+### The 2026-11-23 crash (still unexplained)
+
+I rebuilt the west bucket as it was 9 seconds before the crash from S3 object
+versions. It restores cleanly with Litestream 0.5.18 and 0.5.20, and the real
+container entrypoint boots fine against it. So the crash was most likely a
+timing race during restore (probably the deploy overlap), not a bad replica.
+Option C removes the race because west never writes to the replica east owns.
+
+### Chosen fix: Option C, continuous follow (designed and tested, not built)
+
+Tested locally on 2026-12-11 against a copy of the real east replica:
+- `litestream restore -f -follow-interval 1s` caught up 25 primary writes in
+  2.0 s, with **0 read errors** from app-style reads during apply (including
+  `PRAGMA table_info("users")`, the query that crashed on 2026-11-23); integrity
+  ok throughout.
+- Promote path: SIGTERM the follower (clean exit), the DB accepts writes,
+  `litestream replicate` to a separate west-own prefix works, and a restore of
+  that prefix contains the promoted write.
+
+Build plan:
+1. **Roles.** New env `DB_ROLE=primary|standby` (default `primary`, so east and
+   local dev are unchanged). West gets `DB_ROLE=standby`.
+2. **Standby boot.** `entrypoint.sh`: restore with `-integrity-check full`
+   from east's replica (CRR copy in the west bucket, path `life_plan.db`), then
+   run `litestream restore -f` in the background and the app **read-only**
+   (`?mode=ro` on the SQLite URL, or a read-only flag in `database.py`). West
+   never runs `litestream replicate` against `life_plan.db`.
+3. **Read-only app on standby.** Writes return a clear 503 "standby, read-only".
+   `ensure_columns()` / `create_all()` / the admin seed must be skipped in
+   standby (they write on boot today, which is part of the two-writer problem).
+4. **Promote.** A gated `deploy/failover_control.sh promote-west`: set
+   `DB_ROLE=primary` and a west-own replica path (`LITESTREAM_REPLICA_PATH=
+   life_plan.db-west`, using the `${VAR:-default}` expansion verified in 0.5.20),
+   then `update-service`. On restart, west restores the latest from follow and
+   starts writing **only** to `life_plan.db-west/`.
+5. **Fail-back.** `reconcile-to-east` must copy `life_plan.db-west/` into east's
+   `life_plan.db/` (not the whole bucket with `--delete`, as today), then
+   `release-east`, then demote west back to standby.
+6. **Clean up the west bucket.** The 68 double-written keys and west-only files
+   under `life_plan.db/` must not confuse the follower. Plan: snapshot a fresh
+   generation from east, or have west follow east's bucket directly
+   (needs cross-region read of the east DB bucket; the instance role already
+   has Get/List on it).
+7. **Deploy safety.** `build_push.sh` / `promote.sh` must wait for each region's
+   operation and fail loudly on `ROLLBACK_SUCCEEDED` (the 2026-11-23 rollback
+   went unnoticed for 9 days).
+8. **Tests before prod:** follower freshness under writes; read-only enforcement;
+   promote and fail-back round trip with a sentinel row; a full failover drill.
+
+Estimate: one focused session (half a day), plus a drill.
+
+### Earlier record (2026-12-02)
 
 ## us-west-2 deploy failure, 2026-11-23 (fixed 2026-12-02)
 

@@ -1,29 +1,78 @@
 # Backlog — larger features
 
-Captured 2026-10-23, updated 2026-11-09. Feature-level items beyond the
+Captured 2026-10-23, updated 2026-12-02. Feature-level items beyond the
 provisioning work (see `01_user_provisioning.md`).
 
-**Current state:**
-- **#1 Manager's Dashboard** — specced, not built. No blockers; ready to start.
-- **#2 Child Development (Early Growth Markers)** — ✅ **BUILT & LIVE (2026-10-27).**
-  Dashboard section below Life Maps; age-group cards → objective CRUD + marks +
-  accomplishment photos + private worries note + print stage sheet. Backend +
-  frontend shipped; e2e verified green against the live deploy.
-- **#3 Lineage bounty track** — reframed (2026-10-27): the Heritage pillar
-  ALREADY covers lineage (family tree, ancestor research, migration map,
-  artifacts), so NOT a new pillar — at most a small bounty-track enrichment of
-  Heritage. Pending owner decision on whether it's worth adding.
-- **#4 Automated cross-region failover** — DESIGN-ONLY; "don't build" stands.
-- **#5 Child Media / Gallery / Contacts / Messaging (v6)** — IN PROGRESS. See the
-  dedicated section below for the pass-by-pass status. Gallery (photo+video,
-  direct-to-S3) is BUILT & LIVE; Contacts + method verification are built on an
-  UNMERGED branch; Email/SMS/Bedrock centers are NOT built and gated on provider
-  provisioning (SES production access, A2P 10DLC).
+## START HERE when you come back
+
+Do these in order before starting new work.
+
+1. **Sync.** `git fetch --all --prune`, check out `master`, `git pull`. Merge
+   `chore/consolidated-2026-12` first if it's still open. It carries the
+   2026-12-02 docs audit, the us-west-2 fix record, this section, and three
+   fixes that are **not deployed yet**: `react-router-dom` 7.18.7, Litestream
+   0.5.20, and the hourly Litestream retention check. Deploy them with
+   `build_push.sh`, east first, then west, and confirm both regions end on the
+   same digest and that `/api/alive` returns 200. After the first deploy, check
+   that CloudWatch ingestion drops (see the cost note in the Litestream commit).
+2. **Security scan.** Run every gate on the whole repo, not just changed files:
+   ```bash
+   pre-commit autoupdate --freeze      # optional: refresh hook pins, review the diff
+   pre-commit run --all-files          # gitleaks, bandit, pip-audit, npm-audit, hadolint, ruff, mypy, ...
+   scripts/trivy_local.sh              # builds the image; Trivy HIGH/CRITICAL, same flags as CI
+   scripts/npm_audit_prod.sh           # production npm dependencies only
+   ```
+   - **Known local blocker:** pip-audit's hook venv uses the system Python
+     3.10, which can't resolve `Pillow==13.0.0` (needs 3.11+). Fix it by adding
+     `language_version: python3.12` to the pip-audit hook in
+     `.pre-commit-config.yaml`, then `pre-commit clean` and rerun. Until then,
+     pip-audit only runs in CI. Don't skip it with `SKIP=` without recording why.
+   - Review every new `.trivyignore` or `--ignore-vuln` entry against its
+     stated reason. Remove an entry once a fixed version exists.
+   - Fix findings on a branch and open a PR. CI must show all 4 checks green.
+3. **Check AWS state.** Run these quick, read-only checks:
+   - Both App Runner services `RUNNING` on the **same** image digest.
+     As of 2026-12-02 both run `sha256:62ff2ac…` (`20261123-232920`).
+   - `https://life-planning.my-deployment.com/api/alive` returns 200.
+   - Both Route 53 health checks are healthy.
+   - Cost Explorer: did the WAF `Resource` and `Request-Base` line items that
+     appeared 2026-12-01 persist? If WAF is above $35/month, start the
+     CloudFront comparison (see "WAF cost" below).
+4. **Secrets backup.** The houseplanner and icd-writer secrets are scheduled
+   for permanent deletion on 2026-12-09 (restorable until then with
+   `aws secretsmanager restore-secret`). Their plaintext backups are in
+   `~/Downloads/aws-secrets-backup-20261202/`. Move them to a password manager
+   or delete them.
+
+## Current state (2026-12-02)
+
+- **Live in both regions:** Gallery (photo/video, S3 multipart uploads),
+  Contacts + verification, Email Center (SES, SNS delivery events, optional
+  Bedrock drafts, off in prod), printable development evidence (PR #19).
+  Version 0.7.1, with PRs #18 and #19 unversioned.
+- **Highest priority, reliability:** the us-west-2 database restore can come up
+  malformed (see "us-west-2 deploy failure" at the end of this file). It's
+  fixed for now by a redeploy, but the cause (two writers in the west DB
+  bucket) is still there. Do follow-ups 1 to 3 before the next deploy.
+- **Next feature:** SMS Center (Pass 6), blocked on A2P 10DLC registration.
+- **Ops:** CloudTrail migration to a Life Plan trail, then deletion of the
+  house trail (plan near the end of this file).
+- **#1 Manager's Dashboard:** specced, not built.
+- **#3 Lineage bounty track:** waiting on your decision.
+- **#4 Automated cross-region failover:** design only; "don't build" stands.
+
+## WAF cost (decided 2026-12-02)
+
+- November WAF was $23.63, the largest Life Plan cost. The Route 53 health
+  checks were cut from 8 checker regions to 3 (done 2026-12-02).
+- Moving the App Runner host-block rule into the app was deferred. It saves
+  about $4/month, and it would be wasted work if CloudFront happens.
+- Rule: consider CloudFront plus a single global WAF only if WAF stays above
+  $35/month.
 
 > **Note on numbering:** a separate parked item, "Lesson-plan visibility rework
 > (child + LLM eval)", lives on branch `docs/lesson-visibility-backlog` (not yet
-> merged) and is also labelled #5 there. Reconcile the numbers when that branch
-> and `feat/contacts-and-docs` both land on master.
+> merged) and is also labelled #5 there. Reconcile the numbers when it lands.
 
 ---
 
@@ -501,7 +550,7 @@ Per owner: `pmflani@gmail.com` (email) and `540-209-0256` (phone) are the
 testing data points. Kept only in local/dev usage, NOT committed as real PII in
 source. `pmflani@gmail.com` is SES-send-capable (proven 2026-11-09).
 
-### RESUME-TONIGHT STATE (2026-11-09 morning)
+### RESUME STATE (2026-11-09, historical; superseded by START HERE at the top)
 
 - **Branch `feat/contacts-and-docs`** — still UNMERGED, UNPUSHED. Commits: docs
   0.6.0, Pass 4 backend, Pass 4 UI, dual-method+subtypes, verification flow,
@@ -929,3 +978,122 @@ mid-suite, which had caused the `BountyLog` mapper failures seen in CI.
 regions, validate a real phone video in Safari and DuckDuckGo, clean up that
 test media, and separately design/test the narrowly scoped WAF body-rule
 exception before restoring those managed rules from global `COUNT` to `BLOCK`.
+
+---
+
+## Account audit trail: migrate to a Life Plan trail, then delete the house trail (not started)
+
+**Why:** the only CloudTrail trail in the account is `house-planner-management`
+(home region us-east-1). It logs management events for the whole account,
+including Life Plan's IAM, App Runner, and S3 changes, but it's named for and
+encrypted by the retired housing project. The other housing resources were
+deleted on 2026-12-02. This trail was kept on purpose so audit logging doesn't
+lapse. Order matters: create the replacement first, confirm it's delivering,
+then delete the old one.
+
+**Current house resources (as of 2026-12-02):**
+- Trail `house-planner-management`. Digest files exist (for example, for
+  eu-west-2), which suggests it's multi-region with log-file validation on.
+  Confirm this with `describe-trails` before copying the settings.
+- Log bucket `aws-cloudtrail-logs-809784555426-150e9705`. Its size and
+  lifecycle haven't been measured. A recursive `s3 ls` on it is slow, so use
+  S3 Storage Lens or the `BucketSizeBytes` CloudWatch metric instead.
+- KMS key `alias/house` (`0f84aa1d-fbcc-403a-82a2-9d0de1e57f10`). Its key
+  policy grants CloudTrail encrypt and describe permissions. Nothing else uses it.
+
+### Step 1: create the Life Plan trail
+1. Create the log bucket `life-planning-cloudtrail-<suffix>` in us-east-1 with:
+   Block Public Access on, SSE-KMS, the standard CloudTrail bucket policy
+   (`s3:GetBucketAcl` + `s3:PutObject` for `cloudtrail.amazonaws.com`, with an
+   `aws:SourceArn` condition on the new trail), tag `project=life-planning`,
+   and a lifecycle rule (for example, Glacier after 90 days, expire after 1 year).
+2. Choose the encryption key. Either reuse `alias/life-planning`
+   (`5fde3a41-…`) by adding the CloudTrail statements to its key policy, or
+   create a dedicated `alias/life-planning-trail`. Reusing avoids $1 a month.
+   A dedicated key keeps the trail's blast radius separate from the app's.
+   **Do not** use the multi-region app key (`mrk-4e4c…`).
+3. Create the trail `life-planning-audit` with the same settings as the old
+   one: multi-region, global service events, log-file validation, and
+   management events (read+write). Data events stay off for cost. Tag it
+   `project=life-planning`. Run `start-logging`.
+4. Record the trail ARN, bucket, and key in `.arn-env` and in
+   `deploy/DEPLOYMENT_STEPS.md`.
+
+### Step 2: verify the new trail before touching the old one
+- `get-trail-status` shows `IsLogging=true` and a recent `LatestDeliveryTime`.
+- Make a harmless API call, then confirm a new `.json.gz` object lands in the
+  new bucket within about 15 minutes.
+- `validate-logs` passes once the first digest file appears (about 1 hour).
+- Life Plan health is unaffected: `/api/alive` returns 200.
+
+### Step 3: delete the house trail resources (only after Step 2 passes)
+1. `stop-logging`, then `delete-trail --name house-planner-management`.
+2. Decide whether to keep the old logs. If any are worth keeping, copy them
+   into the new bucket under an `archive/house-planner/` prefix first. The
+   default is not to keep them: the 90-day CloudTrail Event History still
+   covers recent activity.
+3. Empty the bucket (check versioning and Object Lock first; delete all object
+   versions if versioning is on), then delete
+   `aws-cloudtrail-logs-809784555426-150e9705`.
+4. Run `schedule-key-deletion` on `alias/house` with a 7-day pending window.
+   That window lets you cancel if something unexpected still depends on it.
+   Delete the alias.
+5. Run a final check with `list-trails`: exactly one trail,
+   `life-planning-audit`, logging.
+
+**Don't touch:** IAM user `house-user` (it's the operator CLI identity, kept on
+purpose) and the `CDKToolkit` stack (needed to host the housing app under a
+`my-deployment.com` subdomain).
+
+**Cost:** roughly neutral. The first copy of management events is free. The
+costs are S3 storage plus $1 a month per KMS key. Deleting `alias/house` and
+reusing the Life Plan key saves about $1 a month.
+
+**Related cleanup already done 2026-12-02:** secure-messenger EC2, Elastic IP,
+and VPC; confluence-test EC2; `flanigan-*` stacks (deleted using
+`--role-arn` with the current CDK exec role, because the original role no
+longer exists); the DynamoDB tables; 8 houseplanner buckets; the
+`housing-planner.com` zone. The houseplanner and icd-writer secrets are
+scheduled for deletion on 2026-12-09 and backed up to
+`~/Downloads/aws-secrets-backup-20261202/`.
+
+---
+
+## us-west-2 deploy failure, 2026-11-23 (fixed 2026-12-02)
+
+**What happened:** the 2026-11-23 deploy of `20261123-232920` to us-west-2
+crashed at startup. The container restored the SQLite DB from the west
+replica bucket, then the app's first query (`PRAGMA table_info("users")`
+inside `Base.metadata.create_all`) failed with `database disk image is
+malformed`. The container exited with code 1 and App Runner rolled back. West
+stayed on `20261123-144107` for 9 days.
+
+**Fix:** on 2026-12-02 I restored both replicas locally with Litestream 0.5.18.
+Both passed `PRAGMA integrity_check` with identical row counts (1 profile, 689
+entries, 41 media). Redeploying the same image to west, with its 10 env vars
+preserved, then succeeded. Both regions now run `sha256:62ff2ac…`, and the
+west health check returns 200.
+
+**Likely cause (not proven):** the west DB bucket has two writers. S3 CRR
+copies east's Litestream files in, and west's own Litestream replicates into
+the same `life_plan.db/` path. The west bucket holds compacted files east
+doesn't have (for example, `0009/…-0003.ltx`), and on 2026-11-23 west's
+Litestream logged `non-contiguous transaction ids in input files` during
+compaction. A restore that ran mid-replication or mid-compaction can produce a
+malformed file. This is the split-brain risk already noted in
+`deploy/PHASE2_FAILOVER.md`.
+
+**Follow-ups (not done):**
+1. Stop west's Litestream from writing to the CRR target while it's the
+   standby. For example, have it replicate to a separate prefix, or run
+   `restore` only until promoted.
+2. `entrypoint.sh` runs `litestream restore … || true`, so a failed or partial
+   restore still boots the app. Instead, run `PRAGMA integrity_check` after the
+   restore, retry the restore once if it fails, and exit with a clear message.
+3. Have `build_push.sh` and `promote.sh` wait for each region's operation to
+   finish and fail loudly on `ROLLBACK_SUCCEEDED`. The 2026-11-23 rollback went
+   unnoticed because the script only prints the initial status.
+
+**Related:** the Litestream `l0 retention enforcement failed` errors are
+expected. The instance role intentionally has no `s3:DeleteObject` on the DB
+buckets (Object Lock protection). They add CloudWatch log volume, though.

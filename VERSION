@@ -160,4 +160,12 @@ milestones, buckslip habit, 2 lesson plans.
 | 2026-11-08 | `bfb7e3d` | Gallery v6 Pass 3 — direct-to-S3 large-video upload (initiate → presigned PUT → finalize); uploads-bucket CORS applied both regions; local direct-PUT receiver for dev/tests. |
 | 2026-11-09 | `310ec21` | **v0.7.0** — Contacts/recipient directory (per-child links, role labels + relationship sub-types, dual email+phone, groups), media share grants (hashed token, expiry, revoke, public resolver), contact-method verification (provider-agnostic sender). VERSION ledger → 0.6.0, README Gallery section, deployment diagram split. |
 | 2026-11-09 | `bd09763` | Email verification LIVE in production: App Runner SES env both regions + instance-role scoped `ses:SendEmail`; full send→confirm→verified proven on the live site. |
+| 2026-11-10 | `b2fb884` | Email Center merged (PR #7): disclosure policy + templates, exact preview, idempotent per-recipient SES send, SNS-verified delivery events, suppression, daily cap, optional Bedrock drafts. Deployed with SES config set `life-planning`. |
+| 2026-11-10 | `d6850f1` | SNS string-to-sign includes the optional Subject (SES events were returning 403) (PR #8). |
+| 2026-11-13 | `2f71910` | First Solo Transit + Transit Apprentice milestones/bounties (PR #9). Seed totals now 592 milestones / 211 bounties. |
+| 2026-11-19 | `34da39b` | Child Development: "doing" rename, legend, print filename, domain CRUD, CDC crosswalk, 30-month band; Litestream 0.5.18 (PRs #10, #11). |
+| 2026-11-21 | `b48e0ee` | Alternating-legs and verbal-command/danger-awareness milestone additions (PRs #12, #13). |
+| 2026-11-22 | `7049bd5` | 30-day sessions + clear session-expired toast; presigned URL TTL 15 min → 1 h (PR #14, presign-TTL merge). |
 | 2026-11-22 | `9a3029d` | **v0.7.1** — merged resilient S3 multipart Gallery uploads (8 MiB signed parts, per-part retry, server-owned upload IDs, ordered-part + exact-size finalize verification, abort-on-delete), CI test isolation, and Docker OS security updates. |
+| 2026-11-23 | `55172b9` | CSP `connect-src` allows S3 multipart PUTs (PR #18). Unversioned. |
+| 2026-11-23 | `4917d29` | Printable development evidence appendix + SHA-256 upload de-duplication (PR #19). Unversioned. us-west-2 deploy failed on 2026-11-23 (malformed DB on restore) and succeeded on redeploy 2026-12-02; both regions now match. |

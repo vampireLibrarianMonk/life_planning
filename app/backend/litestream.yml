@@ -2,6 +2,16 @@
 # The replica bucket is supplied at runtime via the DB_REPLICA_BUCKET env var
 # (set by App Runner from .arn-env). Access uses the App Runner instance role
 # (no static keys). SSE-KMS is applied by the bucket's default encryption.
+# The instance role has NO s3:DeleteObject on the DB buckets (deliberate: it keeps
+# a compromised instance from deleting the Object-Locked DR backups). Litestream's
+# L0 retention monitor still tries to delete expired files, fails, and logs every
+# failed key. At the 15 s default that was ~99% of all app log bytes (about 7 GB
+# per 10 days per region in CloudWatch). Checking hourly cuts those log events
+# about 240x. Storage is unchanged: the deletes already failed, so expired L0
+# files already stay in the bucket (one per write transaction, 279 today) and
+# the lifecycle rule only expires noncurrent versions.
+l0-retention-check-interval: 1h
+
 dbs:
   - path: /app/backend/life_plan.db
     replicas:

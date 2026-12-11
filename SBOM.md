@@ -1,8 +1,8 @@
 # Software Bill of Materials (SBOM)
 
 **Project:** Life Plan Tracker
-**Version:** 0.6.0
-**Generated:** 2026-10-31
+**Version:** 0.7.1
+**Generated:** 2026-12-11
 
 ---
 
@@ -34,7 +34,9 @@ Versions are **exact pins** (`==`) — the running version equals the pin.
 | passlib[bcrypt] | 1.7.4 | (pinned but UNUSED — auth.py uses raw `bcrypt`; dead dep) | BSD-3 |
 | python-multipart | 0.0.31 | Form data / file upload parsing | Apache-2.0 |
 | alembic | 1.13.0 | (listed but unused — no migrations/ dir) | MIT |
-| boto3 | 1.35.76 | AWS SDK (S3 + Secrets Manager, AWS mode) | Apache-2.0 |
+| boto3 | 1.35.76 | AWS SDK (S3, Secrets Manager, SES, Bedrock; AWS mode) | Apache-2.0 |
+| cryptography | 50.0.2 | SNS message signature verification (SES events) | Apache-2.0 / BSD-3 |
+| Pillow | 13.0.0 | Image handling for Gallery / print evidence | MIT-CMU |
 
 > **2026-10-31:** `python-jose[cryptography]` was **removed** and replaced with
 > **PyJWT 2.15.0** (stale-advisory + transitive ecdsa/pyasn1 cleanup). JWT uses
@@ -67,7 +69,7 @@ Versions are **exact pins** (`==`) — the running version equals the pin.
 |---------|------|-----------|---------|---------|
 | react | ^18.3.1 | 18.3.1 | UI library | MIT |
 | react-dom | ^18.3.1 | 18.3.1 | DOM rendering | MIT |
-| react-router-dom | ^7.18.4 | 7.18.4 | Client-side routing | MIT |
+| react-router-dom | ^7.18.7 | 7.18.7 | Client-side routing | MIT |
 | react-easy-crop | ^5.1.0 | 5.1.0 | Avatar image cropping | MIT |
 
 ### Dev Dependencies (build/test only, not shipped)
@@ -98,9 +100,9 @@ Versions are **exact pins** (`==`) — the running version equals the pin.
 | Database backups | `app/backend/backups/` | Timestamped copies (last 10 retained) |
 | Uploaded files | `app/backend/uploads/` | Event attachments (images, videos, documents) |
 | JWT secret | AWS Secrets Manager (AWS mode) / `SECRET_KEY` env (local) | AWS mode **refuses to boot** without `JWT_SECRET_ARN`; no hardcoded prod default |
-| Planning documents | `docs/*.md` | 25 pillar/discernment/program guides + addenda, served filtered via API (admin only) |
+| Planning documents | `docs/*.md` | 34 pillar/discernment/program guides + addenda, served filtered via API (admin only) |
 
-> **Runtime binary:** Litestream v0.5.17 (Apache-2.0) is downloaded in the
+> **Runtime binary:** Litestream v0.5.20 (Apache-2.0) is downloaded in the
 > Docker build (SHA256-verified) for continuous SQLite→S3 replication.
 
 ---
@@ -109,14 +111,14 @@ Versions are **exact pins** (`==`) — the running version equals the pin.
 
 | Metric | Value |
 |--------|-------|
-| Seeded milestones | 590 |
-| Seeded bounties | 209 |
+| Seeded milestones | 592 |
+| Seeded bounties | 211 |
 | Pillars | 14 |
-| Programs | 10 (all populated) |
+| Programs | 17 (all populated) |
 | Discernment categories | 10 |
 | Bounty tiers | 10 (Bronze → Ironforged) |
-| Planning documents | 25 + IMPLEMENTATION_NOTES |
-| API routes | 69 |
+| Planning documents | 34 numbered guides + IMPLEMENTATION_NOTES + walkthrough |
+| API routes | 128 |
 
 ---
 

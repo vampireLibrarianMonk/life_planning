@@ -8,8 +8,13 @@ provisioning work (see `01_user_provisioning.md`).
 Do these in order before starting new work.
 
 1. **Sync.** `git fetch --all --prune`, check out `master`, `git pull`. Merge
-   `docs/audit-2026-12` first if it's still open: it has the 2026-12-02 docs
-   audit, the us-west-2 fix record, and this section.
+   `chore/consolidated-2026-12` first if it's still open. It carries the
+   2026-12-02 docs audit, the us-west-2 fix record, this section, and three
+   fixes that are **not deployed yet**: `react-router-dom` 7.18.7, Litestream
+   0.5.20, and the hourly Litestream retention check. Deploy them with
+   `build_push.sh`, east first, then west, and confirm both regions end on the
+   same digest and that `/api/alive` returns 200. After the first deploy, check
+   that CloudWatch ingestion drops (see the cost note in the Litestream commit).
 2. **Security scan.** Run every gate on the whole repo, not just changed files:
    ```bash
    pre-commit autoupdate --freeze      # optional: refresh hook pins, review the diff

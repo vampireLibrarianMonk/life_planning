@@ -19,9 +19,30 @@ Merged to `master` after 0.7.1 but not yet given a version number.
 
 - The Content Security Policy now allows the browser's S3 multipart upload
   requests (`connect-src https://*.s3.amazonaws.com`) (PR #18).
+- `react-router-dom` 7.18.4 -> 7.18.7. `npm audit` flagged two high advisories
+  in `react-router` 7.0.0 to 7.18.4 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj).
+  The app is a client-side SPA with no server rendering, so neither code path
+  ran, but the CI audit gate blocked every PR.
+- Litestream 0.5.18 -> 0.5.20. The image scan flagged CVE-2026-116591
+  (`klauspost/compress` zstd denial of service) in the bundled binary. 0.5.20
+  also clears CVE-2026-78661 and CVE-2026-97054. CVE-2026-116587 (go-jose)
+  remains suppressed in `.trivyignore` until an upstream release fixes it.
+- Litestream now checks L0 retention hourly instead of every 15 seconds
+  (`l0-retention-check-interval: 1h`). The instance role is deliberately denied
+  `s3:DeleteObject` on the DB buckets, so each check failed and logged every
+  key. That was about 97% of app log bytes, roughly $12.60 a month in
+  CloudWatch. Storage and permissions are unchanged.
+
+### Documentation
+
+- Docs and diagrams audited against the code and live AWS (README, SBOM, CONFIG,
+  CHANGELOG, VERSION, auth and deployment diagrams); full cost-allocation tag
+  list; us-west-2 failure record; START HERE checklist in the backlog.
 
 ### Deployment status
 
+- **Not yet deployed:** the three fixes above. Production still runs the
+  previous Litestream and router versions.
 - Both regions run image `20261123-232920` (`sha256:62ff2ac…`). The first
   us-west-2 deploy on 2026-11-23 crashed at startup with "database disk image
   is malformed" while restoring the DB and rolled back. A redeploy of the same

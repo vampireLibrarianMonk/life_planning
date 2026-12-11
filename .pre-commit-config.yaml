@@ -58,6 +58,9 @@ repos:
     hooks:
       - id: pip-audit
         name: pip-audit (python dependency CVEs)
+        # The app needs Python 3.12 (Pillow 13 requires >=3.11). Without this the
+        # hook builds its venv from the system Python and cannot resolve the pins.
+        language_version: python3.12
         # Scan the backend production dependency set; fails on a known CVE with a
         # fix. The --ignore-vuln entries below are residual advisories that have
         # NO fix compatible with the current framework stack and are reviewed:

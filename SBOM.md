@@ -2,7 +2,7 @@
 
 **Project:** Life Plan Tracker
 **Version:** 0.7.1
-**Generated:** 2026-12-02
+**Generated:** 2026-12-11
 
 ---
 
@@ -69,7 +69,7 @@ Versions are **exact pins** (`==`) — the running version equals the pin.
 |---------|------|-----------|---------|---------|
 | react | ^18.3.1 | 18.3.1 | UI library | MIT |
 | react-dom | ^18.3.1 | 18.3.1 | DOM rendering | MIT |
-| react-router-dom | ^7.18.4 | 7.18.4 | Client-side routing | MIT |
+| react-router-dom | ^7.18.7 | 7.18.7 | Client-side routing | MIT |
 | react-easy-crop | ^5.1.0 | 5.1.0 | Avatar image cropping | MIT |
 
 ### Dev Dependencies (build/test only, not shipped)
@@ -102,7 +102,7 @@ Versions are **exact pins** (`==`) — the running version equals the pin.
 | JWT secret | AWS Secrets Manager (AWS mode) / `SECRET_KEY` env (local) | AWS mode **refuses to boot** without `JWT_SECRET_ARN`; no hardcoded prod default |
 | Planning documents | `docs/*.md` | 34 pillar/discernment/program guides + addenda, served filtered via API (admin only) |
 
-> **Runtime binary:** Litestream v0.5.18 (Apache-2.0) is downloaded in the
+> **Runtime binary:** Litestream v0.5.20 (Apache-2.0) is downloaded in the
 > Docker build (SHA256-verified) for continuous SQLite→S3 replication.
 
 ---

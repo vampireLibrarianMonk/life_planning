@@ -7,14 +7,14 @@ provisioning work (see `01_user_provisioning.md`).
 
 Do these in order before starting new work.
 
-1. **Sync.** `git fetch --all --prune`, check out `master`, `git pull`. Merge
-   `chore/consolidated-2026-12` first if it's still open. It carries the
-   2026-12-02 docs audit, the us-west-2 fix record, this section, and three
-   fixes that are **not deployed yet**: `react-router-dom` 7.18.7, Litestream
-   0.5.20, and the hourly Litestream retention check. Deploy them with
-   `build_push.sh`, east first, then west, and confirm both regions end on the
-   same digest and that `/api/alive` returns 200. After the first deploy, check
-   that CloudWatch ingestion drops (see the cost note in the Litestream commit).
+1. **Sync.** `git fetch --all --prune`, check out `master`, `git pull`.
+   Consolidated PR #23 is merged and **deployed 2026-12-11** to both regions
+   (`20261211-163509`, `sha256:45059847…`): `react-router-dom` 7.18.7, Litestream
+   0.5.20, hourly retention check. **Still to check:** that CloudWatch ingestion
+   dropped. Compare `IncomingBytes` for the east and west app log groups after a
+   full day on the new image against the old ~0.7 GB/day each. The expected
+   saving is roughly $12/month; confirm it in Cost Explorer (tag
+   `project=life-planning`, service CloudWatch) in a week.
 2. **Security scan.** Run every gate on the whole repo, not just changed files:
    ```bash
    pre-commit autoupdate --freeze      # optional: refresh hook pins, review the diff

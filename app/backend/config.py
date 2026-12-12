@@ -155,4 +155,10 @@ def public_summary() -> dict:
     Exposes only what the SPA needs (mode + region, used by the region-failover
     banner). Omits the bucket name and secrets source.
     """
-    return {"mode": DEPLOY_MODE, "region": AWS_REGION if IS_AWS else None}
+    import dbrole
+
+    return {
+        "mode": DEPLOY_MODE,
+        "region": AWS_REGION if IS_AWS else None,
+        "db_role": dbrole.current_role(),
+    }

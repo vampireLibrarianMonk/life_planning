@@ -56,30 +56,30 @@ if [[ "$MODE" == "push-only" ]]; then
 fi
 
 # --- Promote (explicit update-service by digest) to BOTH regions ----------
+# shellcheck source=deploy/lib_apprunner.sh
+. "$(dirname "$0")/lib_apprunner.sh"
+
 promote() {
-  local svc="$1" reg="$2" repo_host name
+  local svc="$1" reg="$2" repo_host image_id
   # Each region pulls from its OWN regional ECR (CRR mirrors the image). The
   # digest is identical across regions (content-addressed).
   repo_host="${REGISTRY/us-east-1/$reg}"
-  local image_id="${repo_host}/${REPO_NAME}@${DIGEST}"
+  image_id="${repo_host}/${REPO_NAME}@${DIGEST}"
   echo "[promote] $reg -> $image_id"
-  aws apprunner update-service --service-arn "$svc" --region "$reg" \
-    --source-configuration "{\"ImageRepository\":{\"ImageIdentifier\":\"$image_id\",\"ImageRepositoryType\":\"ECR\",\"ImageConfiguration\":$(current_image_config "$svc" "$reg")},\"AutoDeploymentsEnabled\":false}" \
-    --query 'Service.Status' --output text || echo "[promote] WARN: $reg update-service failed"
+  update_image "$svc" "$reg" "$image_id" "$(current_image_config "$svc" "$reg")"
 }
 
-# Preserve the service's existing runtime env vars when promoting.
-current_image_config() {
-  aws apprunner describe-service --service-arn "$1" --region "$2" \
-    --query 'Service.SourceConfiguration.ImageRepository.ImageConfiguration' --output json
-}
-
+# East first. Stop if it fails, so a bad image never reaches the standby.
 echo "[promote] east…"
-promote "$SERVICE_ARN" us-east-1
+promote "$SERVICE_ARN" us-east-1 || { echo "[promote] FAILED in us-east-1; west NOT updated." >&2; exit 1; }
 if [[ -n "${SERVICE_ARN_WEST:-}" ]]; then
   echo "[promote] west (waiting ~30s for ECR cross-region replication of the digest)…"
   sleep 30
-  promote "$SERVICE_ARN_WEST" us-west-2
+  promote "$SERVICE_ARN_WEST" us-west-2 || { echo "[promote] FAILED in us-west-2; east runs $DIGEST, west does not." >&2; exit 1; }
+  east_d="$(running_digest "$SERVICE_ARN" us-east-1)"; west_d="$(running_digest "$SERVICE_ARN_WEST" us-west-2)"
+  if [[ "$east_d" != "$DIGEST" || "$west_d" != "$DIGEST" ]]; then
+    echo "[promote] FAILED: regions do not both run $DIGEST (east=$east_d west=$west_d)" >&2; exit 1
+  fi
 fi
 
 echo "[done] promoted $STAMP ($DIGEST) to both regions. watch: ./deploy/monitor.sh watch"

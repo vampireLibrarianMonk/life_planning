@@ -2,6 +2,18 @@
 # The replica bucket is supplied at runtime via the DB_REPLICA_BUCKET env var
 # (set by App Runner from .arn-env). Access uses the App Runner instance role
 # (no static keys). SSE-KMS is applied by the bucket's default encryption.
+#
+# Which region owns which replica:
+#   - The PRIMARY (east) replicates to  <DB_REPLICA_BUCKET>/life_plan.db .
+#   - The STANDBY (west) FOLLOWS the primary's bucket DIRECTLY (set
+#     DB_REPLICA_BUCKET to east's bucket and LITESTREAM_REPLICA_REGION=us-east-1)
+#     and never replicates. It does not follow its own CRR bucket: that bucket
+#     has two historical writers and follow mode fails on it ("transaction not
+#     available"). See entrypoint.sh (DB_ROLE).
+#   - A PROMOTED west replicates to a private prefix so it can never write into
+#     files the east replica owns: set LITESTREAM_REPLICA_PATH=life_plan.db-west.
+#     The default keeps the primary's layout unchanged.
+#
 # The instance role has NO s3:DeleteObject on the DB buckets (deliberate: it keeps
 # a compromised instance from deleting the Object-Locked DR backups). Litestream's
 # L0 retention monitor still tries to delete expired files, fails, and logs every
@@ -17,5 +29,5 @@ dbs:
     replicas:
       - type: s3
         bucket: ${DB_REPLICA_BUCKET}
-        path: life_plan.db
-        region: ${AWS_REGION}
+        path: ${LITESTREAM_REPLICA_PATH:-life_plan.db}
+        region: ${LITESTREAM_REPLICA_REGION}

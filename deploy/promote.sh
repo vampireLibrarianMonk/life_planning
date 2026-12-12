@@ -17,19 +17,19 @@ DIGEST="$(aws ecr describe-images --repository-name "$REPO_NAME" --region "$REGI
   --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)"
 echo "[promote] tag=$TAG digest=$DIGEST"
 
-current_image_config() {
-  aws apprunner describe-service --service-arn "$1" --region "$2" \
-    --query 'Service.SourceConfiguration.ImageRepository.ImageConfiguration' --output json
-}
+# shellcheck source=deploy/lib_apprunner.sh
+. "$(dirname "$0")/lib_apprunner.sh"
+
 promote() {
   local svc="$1" reg="$2" repo_host image_id
   repo_host="${REGISTRY/us-east-1/$reg}"
   image_id="${repo_host}/${REPO_NAME}@${DIGEST}"
   echo "[promote] $reg -> $image_id"
-  aws apprunner update-service --service-arn "$svc" --region "$reg" \
-    --source-configuration "{\"ImageRepository\":{\"ImageIdentifier\":\"$image_id\",\"ImageRepositoryType\":\"ECR\",\"ImageConfiguration\":$(current_image_config "$svc" "$reg")},\"AutoDeploymentsEnabled\":false}" \
-    --query 'Service.Status' --output text
+  update_image "$svc" "$reg" "$image_id" "$(current_image_config "$svc" "$reg")"
 }
-promote "$SERVICE_ARN" us-east-1
-if [[ -n "${SERVICE_ARN_WEST:-}" ]]; then sleep 30; promote "$SERVICE_ARN_WEST" us-west-2; fi
-echo "[done] promoted $TAG. watch: ./deploy/monitor.sh watch"
+promote "$SERVICE_ARN" us-east-1 || { echo "[promote] FAILED in us-east-1; west NOT updated." >&2; exit 1; }
+if [[ -n "${SERVICE_ARN_WEST:-}" ]]; then
+  sleep 30
+  promote "$SERVICE_ARN_WEST" us-west-2 || { echo "[promote] FAILED in us-west-2." >&2; exit 1; }
+fi
+echo "[done] promoted $TAG to both regions."

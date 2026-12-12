@@ -6,7 +6,11 @@ active/passive two-region setup with automated Route 53 failover. Decided:
 full build, failover flipped last so the live app is never at risk mid-build.
 
 - **Primary:** us-east-1 (active, existing)
-- **Standby:** us-west-2 (warm; App Runner min=1, Litestream continuous replay)
+- **Standby:** us-west-2 (warm; App Runner min=1). **Correction 2026-12-11:**
+  west does NOT continuously replay. It restores once at boot and then runs as
+  a second Litestream writer into the west DB bucket, so after a failover it
+  serves data as of its last restart. See `next_steps/02_backlog.md`, "us-west-2
+  standby", for the evidence and the planned fix (continuous follow).
 - **Model:** active/passive, single-writer (SQLite + Litestream). Only ONE region
   writes at a time — DNS failover is the switch. No active/active (would corrupt
   SQLite).
@@ -176,7 +180,7 @@ avatars, the SQLite replica), re-encryption is a quick copy, not a migration.
 ### 7. Standby App Runner service (us-west-2)
 - Same image, `DEPLOY_MODE=aws`, env pointing at the **west** buckets + west
   secret ARNs + `AWS_REGION=us-west-2`. Min=1 (warm), MaxSize=1 (single-writer).
-- Entrypoint runs Litestream in **continuous replay/restore** against the west
+- **(Not true as of 2026-12-11; see the correction at the top.)** Entrypoint runs Litestream in **continuous replay/restore** against the west
   DB bucket so its SQLite copy stays current from the replicated WAL.
 - Attach a us-west-2 regional WAF web ACL (mirror of the east rules).
 - Record `SERVICE_ARN_WEST`, `SERVICE_URL_WEST`.

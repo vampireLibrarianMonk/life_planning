@@ -41,12 +41,18 @@ Merged to `master` after 0.7.1 but not yet given a version number.
 
 ### Deployment status
 
-- **Not yet deployed:** the three fixes above. Production still runs the
-  previous Litestream and router versions.
-- Both regions run image `20261123-232920` (`sha256:62ff2ac…`). The first
-  us-west-2 deploy on 2026-11-23 crashed at startup with "database disk image
-  is malformed" while restoring the DB and rolled back. A redeploy of the same
-  image on 2026-12-02 succeeded with no code change.
+- **Deployed 2026-12-11** to both regions as image `20261211-163509`
+  (`sha256:45059847…`), east first, then west. This carries the router bump,
+  Litestream 0.5.20, and the hourly retention check. Both operations
+  succeeded with no rollback; both health endpoints and all Route 53 health
+  checks report healthy; the app serves the profile and gallery data.
+- Both regions' Litestream replicas restore cleanly with 0.5.20 (integrity check
+  ok; 1 profile, 689 entries, 41 media).
+- On first start, 0.5.20 logged "snapshot baseline adopted; historical continuity
+  abandoned" in both regions (compaction found a gap in old level-2 files). The
+  replica is intact and restorable; only the compaction chain restarted.
+- The 2026-11-23 us-west-2 failure (malformed database on restore) did not
+  recur, but its likely cause (two writers in the west DB bucket) is still open.
 
 ## [0.7.1] - 2026-11-23
 

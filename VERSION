@@ -169,3 +169,4 @@ milestones, buckslip habit, 2 lesson plans.
 | 2026-11-22 | `9a3029d` | **v0.7.1** — merged resilient S3 multipart Gallery uploads (8 MiB signed parts, per-part retry, server-owned upload IDs, ordered-part + exact-size finalize verification, abort-on-delete), CI test isolation, and Docker OS security updates. |
 | 2026-11-23 | `55172b9` | CSP `connect-src` allows S3 multipart PUTs (PR #18). Unversioned. |
 | 2026-11-23 | `4917d29` | Printable development evidence appendix + SHA-256 upload de-duplication (PR #19). Unversioned. us-west-2 deploy failed on 2026-11-23 (malformed DB on restore) and succeeded on redeploy 2026-12-02; both regions now match. |
+| 2026-12-11 | `530c7cf` | Security + log-noise consolidation (PR #23): react-router-dom 7.18.7, Litestream 0.5.20, hourly L0 retention check, docs audit. Unversioned. Deployed to both regions as `20261211-163509` (`sha256:45059847…`). |

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
+import dbrole
 from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     AUTH_COOKIE_NAME,
@@ -132,7 +133,9 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     stops working immediately. The cookie is always cleared regardless.
     """
     token = request.cookies.get(AUTH_COOKIE_NAME)
-    if token:
+    # A read-only standby cannot bump token_version; it still clears the cookie.
+    # (Revocation applies on the primary, which owns the database.)
+    if token and not dbrole.is_standby():
         try:
             from auth import decode_token
 

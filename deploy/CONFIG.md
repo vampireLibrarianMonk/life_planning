@@ -40,6 +40,11 @@ These are independent of `DEPLOY_MODE`. Defaults come from the code.
 | `BEDROCK_MAX_TOKENS` | `1200` | Output token cap per draft. |
 | `BEDROCK_DAILY_AI_CAP` | `25` | AI drafts allowed per day. |
 | `HEALTH_FORCE_FAIL` | `0` | `1` makes `/api/health` return 503 (failover drills). |
+| `DB_ROLE` | `primary` | `standby` makes this region a read-only follower: it never writes the database, refuses writes with 503, and follows the primary's replica. An unknown value refuses to start. |
+| `DB_FOLLOW_INTERVAL` | `2s` | How often a standby polls the primary's replica. |
+| `LITESTREAM_REPLICA_PATH` | `life_plan.db` | Prefix inside the replica bucket. A promoted west uses `life_plan.db-west`, so it never writes east's history. |
+| `LITESTREAM_REPLICA_REGION` | `AWS_REGION` | Region of the replica bucket. A standby following east sets `us-east-1`. |
+| `DB_SEED_REPLICA_URL` | (unset) | Promotion only: if the private replica is empty, seed the database from this replica URL first. Set by `failover_control.sh promote-west`. |
 | `ADMIN_FORCE_SYNC` | (unset) | `1` re-syncs the admin password from the secret at boot. |
 
 Production (both regions) sets: `ADMIN_SECRET_ARN`, `AWS_REGION`,

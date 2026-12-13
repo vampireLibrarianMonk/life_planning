@@ -7,6 +7,7 @@ from pydantic import BaseModel as PydanticBaseModel
 from pydantic import Field as PydanticField
 from sqlalchemy.orm import Session
 
+import dbrole
 from auth import (
     get_current_user,
     require_admin,
@@ -235,7 +236,10 @@ def list_bounties(
                 b.last_completed_at = None
                 if b.status == "paid":
                     b.status = "available"
-    db.commit()
+    if not dbrole.is_standby():
+        db.commit()
+    else:
+        db.rollback()  # standby is read-only: show the reset state without persisting it
     return [_bounty_response(b) for b in bounties]
 
 

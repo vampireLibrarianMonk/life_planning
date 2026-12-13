@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import config as app_config
+import dbrole
 from auth import hash_password
 from database import Base, engine, ensure_columns
 from models import User
@@ -31,9 +32,13 @@ from routes import (
     users,
 )
 
-# Create tables
-Base.metadata.create_all(bind=engine)
-ensure_columns()  # additive SQLite migration for new User columns
+# Create tables. A standby region follows the primary's replica and must not
+# write to its own copy (the database is opened read-only), so it skips schema
+# creation and migration; the primary already did them and the follower brings
+# the result across.
+if not dbrole.is_standby():
+    Base.metadata.create_all(bind=engine)
+    ensure_columns()  # additive SQLite migration for new User columns
 
 # In AWS (public) mode, do not expose the interactive API explorer / schema.
 # Keep them in local dev for convenience.
@@ -67,6 +72,19 @@ async def security_headers(request, call_next):
     rejected. Same-origin SPA calls always send a matching Origin, so this is
     transparent to real use but blocks cross-site forged POST/PATCH/PUT/DELETE.
     """
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and dbrole.is_standby()
+        and request.url.path not in dbrole.STANDBY_ALLOWED_WRITE_PATHS
+    ):
+        # Read-only standby: refuse state changes up front with a clear message
+        # instead of letting the database layer raise a 500 on the first write.
+        return JSONResponse(
+            status_code=503,
+            content={"detail": dbrole.STANDBY_MESSAGE},
+            headers={"Retry-After": "60"},
+        )
+
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         origin = request.headers.get("origin")
         if origin is not None and origin not in _allowed_origins and _allowed_origins != ["*"]:
@@ -161,6 +179,9 @@ def seed_admin():
     """
     import config
     from database import SessionLocal
+
+    if dbrole.is_standby():
+        return  # read-only standby: the primary owns the admin account
 
     admin_username, admin_password = config.get_admin_credentials()
 

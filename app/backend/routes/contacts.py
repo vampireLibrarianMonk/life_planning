@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+import dbrole
 from auth import require_admin_or_child, require_profile_access
 from database import get_db
 from models import (
@@ -492,6 +493,8 @@ def resolve_share(token: str, db: Session = Depends(get_db)):
     )
     if not media:
         raise not_found
-    grant.access_count += 1
-    db.commit()
+    if not dbrole.is_standby():
+        # Best-effort counter. A read-only standby still serves the link.
+        grant.access_count += 1
+        db.commit()
     return RedirectResponse(url=get_storage().url_for(media.storage_key), status_code=307)

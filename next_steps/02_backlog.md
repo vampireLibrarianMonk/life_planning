@@ -1059,7 +1059,7 @@ scheduled for deletion on 2026-12-09 and backed up to
 
 ---
 
-## us-west-2 standby: stale data and two writers (diagnosed 2026-12-11) — FIX NOT BUILT
+## us-west-2 standby: stale data and two writers (diagnosed 2026-12-11) — FIX BUILT 2026-12-12, NOT ENABLED
 
 **This is the top reliability item. Read it before the next failover drill or any
 change to `entrypoint.sh`.**
@@ -1090,6 +1090,24 @@ versions. It restores cleanly with Litestream 0.5.18 and 0.5.20, and the real
 container entrypoint boots fine against it. So the crash was most likely a
 timing race during restore (probably the deploy overlap), not a bad replica.
 Option C removes the race because west never writes to the replica east owns.
+
+### Status 2026-12-12: built on `feat/standby-follow`, not deployed or enabled
+
+What changed from the plan below, after testing:
+- **West follows east's bucket directly, not its own CRR bucket.** Follow mode
+  fails on the west bucket ("transaction not available") because of its two-writer
+  history. The instance role can already read east's bucket and decrypt with
+  the multi-region key (checked with IAM policy simulation).
+- **A promoted west seeds from what it followed** (`DB_SEED_REPLICA_URL`); without
+  that, its empty private prefix would boot it with no data.
+- `reconcile-to-east` no longer uses `aws s3 sync --delete` over east's history;
+  it copies into a new prefix and points east at it.
+- Deploy scripts now wait for each region and fail on rollback
+  (`deploy/lib_apprunner.sh`).
+
+Remaining before relying on it: merge, deploy (behavior unchanged until the env
+flip), run `standby-west`, watch west for a day, then a full failover drill in
+AWS. Then clean up the stale west-bucket `life_plan.db/` prefix.
 
 ### Chosen fix: Option C, continuous follow (designed and tested, not built)
 

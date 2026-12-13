@@ -3,15 +3,46 @@
 import os
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+import dbrole
 
 # Default to a file next to the backend; allow override via DATABASE_URL so
 # tests (and local experiments) don't clobber the dev database.
 DB_PATH = Path(__file__).parent / "life_plan.db"
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DB_PATH}")
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+
+def _engine_url_and_args(url: str) -> tuple[str, dict]:
+    """On a standby, open the SQLite file read-only so a write cannot happen.
+
+    The standby region follows the primary's replica (a separate process
+    updates the file). If the app also wrote to it, the file would diverge from
+    the replica and the follower would fail or, worse, apply changes on top of
+    local ones. Two independent guards: the connection is opened with
+    mode=ro, and every connection sets PRAGMA query_only=ON. Primary/local use
+    is unchanged.
+    """
+    args: dict = {"check_same_thread": False}
+    if not dbrole.is_standby():
+        return url, args
+    if not url.startswith("sqlite:///") or ":memory:" in url:
+        raise RuntimeError("DB_ROLE=standby requires a file-backed SQLite DATABASE_URL")
+    path = url[len("sqlite:///") :]
+    return f"sqlite:///file:{path}?mode=ro&uri=true", args
+
+
+_url, _connect_args = _engine_url_and_args(DATABASE_URL)
+engine = create_engine(_url, connect_args=_connect_args)
+
+if dbrole.is_standby():
+
+    @event.listens_for(engine, "connect")
+    def _standby_query_only(dbapi_conn, _record):  # pragma: no cover - exercised in tests
+        dbapi_conn.execute("PRAGMA query_only = ON")
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

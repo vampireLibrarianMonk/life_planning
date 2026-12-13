@@ -5,6 +5,14 @@ version remains the first line of [`VERSION`](VERSION).
 
 ## [Unreleased]
 
+### Changed (2026-12-12/13)
+
+- **us-west-2 is now a read-only standby** (PR #25). It follows east's replica
+  continuously (15 s polling), never writes the database, and answers writes
+  with 503. Promote and fail-back commands are in `deploy/failover_control.sh`.
+  Deploy scripts now wait for each region and fail on rollback. Deployed as
+  `20261213-021335` (`sha256:321a2af5…`); standby enabled 2026-12-13.
+
 Merged to `master` after 0.7.1 but not yet given a version number.
 
 ### Added

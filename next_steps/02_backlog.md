@@ -1059,7 +1059,7 @@ scheduled for deletion on 2026-12-09 and backed up to
 
 ---
 
-## us-west-2 standby: stale data and two writers (diagnosed 2026-12-11) — FIX BUILT 2026-12-12, NOT ENABLED
+## us-west-2 standby: stale data and two writers (diagnosed 2026-12-11) — FIX ENABLED 2026-12-13
 
 **This is the top reliability item. Read it before the next failover drill or any
 change to `entrypoint.sh`.**
@@ -1090,6 +1090,30 @@ versions. It restores cleanly with Litestream 0.5.18 and 0.5.20, and the real
 container entrypoint boots fine against it. So the crash was most likely a
 timing race during restore (probably the deploy overlap), not a bad replica.
 Option C removes the race because west never writes to the replica east owns.
+
+### Status 2026-12-13: ENABLED in production (west is standby)
+
+- PR #25 merged and deployed 2026-12-12 to both regions as `20261213-021335`
+  (`sha256:321a2af5…`); the deploy script waited on each region and exited 0.
+- `failover_control.sh standby-west` ran 2026-12-13 12:52 UTC, then
+  `DB_FOLLOW_INTERVAL=15s`. West reports `db_role: standby`, follows east's
+  bucket directly, and applied east's next write (txid 0x11a-0x11b) within one
+  poll. West wrote nothing of its own after the cutover: the only new objects
+  in its bucket are CRR copies (ReplicationStatus=REPLICA).
+- Rollback: `set_west_env DB_ROLE=primary DB_REPLICA_BUCKET=<west bucket>
+  LITESTREAM_REPLICA_REGION= LITESTREAM_REPLICA_PATH=` (or redeploy with the old env).
+
+**Check on 2026-12-14 (about 13:00 UTC):**
+1. West still `db_role: standby` (`/api/health` on the west App Runner URL) and
+   both services `RUNNING`; no container restarts in west's service log.
+2. West is current: the newest `follow: applied updates` txid in west's log
+   matches the newest L0 file in east's bucket.
+3. West wrote nothing: no object in the west bucket's `life_plan.db/` since
+   2026-12-13T12:52:55Z without `ReplicationStatus=REPLICA`.
+4. Cost: Cost Explorer for 2026-12-13 — S3 requests (us-east-1, life-planning tag)
+   and data transfer USE1-USW2. Expect a few cents a day at 15 s polling.
+5. CloudWatch ingestion for both app log groups dropped vs the old ~0.7 GB/day.
+Then: schedule the failover drill, then clean up the stale west `life_plan.db/` prefix.
 
 ### Status 2026-12-12: built on `feat/standby-follow`, not deployed or enabled
 

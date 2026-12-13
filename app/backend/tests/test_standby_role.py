@@ -130,13 +130,17 @@ def test_standby_login_issues_cookie_without_db_write(monkeypatch, tmp_path):
 
     main = importlib.import_module("main")
     client = TestClient(main.app)
-    before = sqlite3.connect(tmp_path / "role.db").execute("select count(*) from users").fetchone()[0]
+    before = (
+        sqlite3.connect(tmp_path / "role.db").execute("select count(*) from users").fetchone()[0]
+    )
     r = client.post("/api/auth/login", json={"username": "admin", "password": "changeme"})
     assert r.status_code == 200, r.text
     assert "lp_auth" in r.cookies
     # An authenticated READ works on the standby with that cookie.
     assert client.get("/api/auth/me").status_code == 200
-    after = sqlite3.connect(tmp_path / "role.db").execute("select count(*) from users").fetchone()[0]
+    after = (
+        sqlite3.connect(tmp_path / "role.db").execute("select count(*) from users").fetchone()[0]
+    )
     assert before == after
 
 
@@ -147,10 +151,18 @@ def test_standby_logout_clears_cookie_and_does_not_write(monkeypatch, tmp_path):
     main = importlib.import_module("main")
     client = TestClient(main.app)
     client.post("/api/auth/login", json={"username": "admin", "password": "changeme"})
-    tv_before = sqlite3.connect(tmp_path / "role.db").execute("select token_version from users where username='admin'").fetchone()[0]
+    tv_before = (
+        sqlite3.connect(tmp_path / "role.db")
+        .execute("select token_version from users where username='admin'")
+        .fetchone()[0]
+    )
     r = client.post("/api/auth/logout")
     assert r.status_code == 200
-    tv_after = sqlite3.connect(tmp_path / "role.db").execute("select token_version from users where username='admin'").fetchone()[0]
+    tv_after = (
+        sqlite3.connect(tmp_path / "role.db")
+        .execute("select token_version from users where username='admin'")
+        .fetchone()[0]
+    )
     assert tv_before == tv_after  # revocation is a primary-only write
 
 
@@ -174,6 +186,8 @@ def test_standby_get_that_normally_writes_still_works(monkeypatch, tmp_path):
 def test_primary_is_unchanged(monkeypatch, tmp_path):
     client, _ = _client(monkeypatch, tmp_path, "primary")
     client.post("/api/auth/login", json={"username": "admin", "password": "changeme"})
-    r = client.post("/api/profiles/", json={"name": "Primary Writes", "date_of_birth": "2022-02-02"})
+    r = client.post(
+        "/api/profiles/", json={"name": "Primary Writes", "date_of_birth": "2022-02-02"}
+    )
     assert r.status_code in (200, 201), r.text
     assert client.get("/api/health").json()["config"]["db_role"] == "primary"

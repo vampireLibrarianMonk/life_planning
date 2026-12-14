@@ -9,6 +9,7 @@ confirm everything (rows + blobs + original IDs) comes back.
 
 import importlib
 import sys
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -238,3 +239,75 @@ def test_restore_refuses_to_overwrite_existing_blob(ctx):
     assert exc.value.status_code == 409
     # The original blob is untouched.
     assert storage.get_storage().read("victim.png") == b"ORIGINAL"
+
+
+def test_delete_profile_removes_media_contacts_and_messages(ctx):
+    """Regression (2026-12-14): the full delete left gallery media, its files,
+    contacts, drafts, messages and share grants behind."""
+    archive, models, storage, db = ctx
+    admin = _Admin()
+    admin.role = models.Role.admin
+    pid = _seed(models, storage, db)
+    other = models.Profile(name="Keeps Shared Contact", date_of_birth="2016-01-01")
+    db.add(other)
+    db.flush()
+
+    storage.get_storage().save("gallery_1.jpg", b"GALLERYBYTES", "image/jpeg")
+    media = models.ProfileMedia(
+        profile_id=pid,
+        storage_key="gallery_1.jpg",
+        original_name="g.jpg",
+        mime_type="image/jpeg",
+        media_type="photo",
+    )
+    db.add(media)
+    db.flush()
+    db.add(
+        models.MediaShareGrant(
+            profile_id=pid,
+            media_id=media.id,
+            token_hash="h" * 64,
+            expires_at=datetime.utcnow() + timedelta(days=1),
+        )
+    )
+    only_here = models.Contact(display_name="Only Here")
+    shared = models.Contact(display_name="Shared")
+    db.add_all([only_here, shared])
+    db.flush()
+    db.add(models.ContactMethod(contact_id=only_here.id, channel="email", address="o@example.com"))
+    db.add_all(
+        [
+            models.ProfileContactLink(profile_id=pid, contact_id=only_here.id, roles="other"),
+            models.ProfileContactLink(profile_id=pid, contact_id=shared.id, roles="other"),
+            models.ProfileContactLink(profile_id=other.id, contact_id=shared.id, roles="other"),
+        ]
+    )
+    db.add(models.MessageDraft(profile_id=pid))
+    db.add(
+        models.Message(
+            profile_id=pid,
+            recipient_contact_id=only_here.id,
+            recipient_address="o@example.com",
+            idempotency_key="del-prof-1",
+        )
+    )
+    db.commit()
+
+    resp = archive.archive_profile(profile_id=pid, db=db, current_user=admin)
+    archive.delete_profile(
+        profile_id=pid, archive_token=resp.headers["X-Archive-Token"], db=db, current_user=admin
+    )
+
+    def n(model, **kw):
+        return db.query(model).filter_by(**kw).count()
+
+    assert n(models.ProfileMedia, profile_id=pid) == 0
+    assert storage.get_storage().read("gallery_1.jpg") is None
+    assert n(models.MediaShareGrant, profile_id=pid) == 0
+    assert n(models.MessageDraft, profile_id=pid) == 0
+    assert n(models.Message, profile_id=pid) == 0
+    assert n(models.ProfileContactLink, profile_id=pid) == 0
+    assert n(models.Contact, id=only_here.id) == 0  # used only here: gone
+    assert n(models.ContactMethod, contact_id=only_here.id) == 0
+    assert n(models.Contact, id=shared.id) == 1  # still used by another profile
+    assert n(models.ProfileContactLink, contact_id=shared.id) == 1

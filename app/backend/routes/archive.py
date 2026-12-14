@@ -37,6 +37,8 @@ from models import (
     BehaviorScore,
     Bounty,
     BountyLog,
+    Contact,
+    ContactGroupMember,
     Discernment,
     DiscernmentJournal,
     EventAttachment,
@@ -44,8 +46,15 @@ from models import (
     FundTransaction,
     LessonPlan,
     LessonResponse,
+    MediaObjectiveLink,
+    MediaShareGrant,
+    Message,
+    MessageDraft,
     PillarEntry,
     Profile,
+    ProfileAccess,
+    ProfileContactLink,
+    ProfileMedia,
     User,
     WishlistItem,
 )
@@ -265,6 +274,10 @@ def delete_profile(
     for key in (profile.avatar, profile.avatar_original):
         if key:
             blob_keys.add(key)
+    # Gallery media files (including soft-deleted ones still holding a blob).
+    for media in db.query(ProfileMedia).filter(ProfileMedia.profile_id == profile_id):
+        if media.storage_key:
+            blob_keys.add(media.storage_key)
 
     # Delete DB rows (ORM cascade handles grandchildren).
     for lesson in db.query(LessonPlan).filter(LessonPlan.profile_id == profile_id):
@@ -282,6 +295,38 @@ def delete_profile(
     for model in (BehaviorScore, BehaviorIncident, WishlistItem, Discernment, DiscernmentJournal):
         for row in db.query(model).filter(model.profile_id == profile_id):
             db.delete(row)
+
+    # Media, sharing, messaging and contacts (added 2026-12-14: these were left
+    # behind). SQLite does not enforce ondelete=CASCADE here, so delete
+    # explicitly, children first.
+    for model in (MediaShareGrant, MediaObjectiveLink, Message, MessageDraft, ProfileAccess):
+        db.query(model).filter(model.profile_id == profile_id).delete(synchronize_session=False)
+    db.query(ProfileMedia).filter(ProfileMedia.profile_id == profile_id).delete(
+        synchronize_session=False
+    )
+    # Contacts linked ONLY to this profile are deleted outright (with their
+    # methods); contacts other profiles also use just lose this profile's link.
+    linked = [
+        link.contact_id
+        for link in db.query(ProfileContactLink).filter(ProfileContactLink.profile_id == profile_id)
+    ]
+    db.query(ProfileContactLink).filter(ProfileContactLink.profile_id == profile_id).delete(
+        synchronize_session=False
+    )
+    for cid in set(linked):
+        still_used = (
+            db.query(ProfileContactLink).filter(ProfileContactLink.contact_id == cid).count()
+        )
+        if not still_used:
+            db.query(Message).filter(Message.recipient_contact_id == cid).update(
+                {Message.recipient_contact_id: None}, synchronize_session=False
+            )
+            db.query(ContactGroupMember).filter(ContactGroupMember.contact_id == cid).delete(
+                synchronize_session=False
+            )
+            contact = db.query(Contact).filter(Contact.id == cid).first()
+            if contact is not None:
+                db.delete(contact)  # cascades to its methods
     db.delete(profile)
     db.commit()
 

@@ -3,6 +3,7 @@ import {
   fetchContacts,
   createContact,
   unlinkContact,
+  deleteContact,
   fetchRelationshipSubtypes,
   startMethodVerification,
   confirmMethodVerification,
@@ -31,7 +32,7 @@ const SUBTYPE_LABELS = {
  * phone; roles that have relationship sub-types show a dependent 2nd dropdown.
  * Read-only users view but cannot add/remove.
  */
-export default function Contacts({ profileId, profileName, onBack, canWrite }) {
+export default function Contacts({ profileId, profileName, onBack, canWrite, canDelete = false }) {
   const [contacts, setContacts] = useState(null)
   const [subtypeMap, setSubtypeMap] = useState({})
   const [showForm, setShowForm] = useState(false)
@@ -87,6 +88,13 @@ export default function Contacts({ profileId, profileName, onBack, canWrite }) {
   async function remove(id) {
     if (!confirm('Remove this contact from this child? (The contact itself is kept.)')) return
     await unlinkContact(profileId, id)
+    await load()
+  }
+
+  async function destroy(c) {
+    if (!confirm(`Permanently delete "${c.display_name}"? This removes the contact, its email/phone and verification, and its group memberships. Sent-message history is kept. This cannot be undone.`)) return
+    const r = await deleteContact(profileId, c.id)
+    if (!r.ok) alert(r.detail)
     await load()
   }
 
@@ -194,6 +202,11 @@ export default function Contacts({ profileId, profileName, onBack, canWrite }) {
               {canWrite && (
                 <button className="tap-target" title="Remove from this child" onClick={() => remove(c.id)} style={s.del}>
                   ×
+                </button>
+              )}
+              {canWrite && canDelete && (
+                <button className="tap-target" title="Delete contact permanently" aria-label={`Delete ${c.display_name} permanently`} onClick={() => destroy(c)} style={s.del}>
+                  🗑
                 </button>
               )}
             </div>

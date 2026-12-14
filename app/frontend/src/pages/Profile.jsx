@@ -651,6 +651,7 @@ export default function Profile() {
         profileName={profile ? profile.name : ''}
         onBack={() => setActivePillar(null)}
         canWrite={canWrite}
+        canDelete={adminUser}
       />
     )
   }

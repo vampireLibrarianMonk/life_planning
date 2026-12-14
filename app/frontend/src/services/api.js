@@ -818,6 +818,16 @@ export async function unlinkContact(profileId, contactId) {
   await fetch(`/api/profiles/${profileId}/contacts/${contactId}/link`, { method: 'DELETE' })
 }
 
+// Permanently delete a contact (admin only). Fails with 409 when another child
+// still uses it; the server's message says to unlink instead.
+export async function deleteContact(profileId, contactId) {
+  const res = await fetch(`/api/profiles/${profileId}/contacts/${contactId}`, { method: 'DELETE' })
+  if (res.status === 204) return { ok: true }
+  let detail = `Delete failed (${res.status})`
+  try { detail = (await res.json()).detail || detail } catch { /* non-JSON error body */ }
+  return { ok: false, detail }
+}
+
 export async function startMethodVerification(profileId, contactId, methodId) {
   const res = await fetch(
     `/api/profiles/${profileId}/contacts/${contactId}/methods/${methodId}/verify/start`,

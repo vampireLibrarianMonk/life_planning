@@ -1091,6 +1091,79 @@ container entrypoint boots fine against it. So the crash was most likely a
 timing race during restore (probably the deploy overlap), not a bad replica.
 Option C removes the race because west never writes to the replica east owns.
 
+### Failover drill 2026-12-14: PASS
+
+Ran 22:48 to 23:09 UTC (about 21 minutes). Every step used the shipped tooling
+(`failover_control.sh`, `lib_apprunner.sh`); nothing in the database was edited
+by hand.
+
+| Step | What happened | Time |
+|---|---|---|
+| 1. Fail east | East redeployed with `HEALTH_FORCE_FAIL=1` and `DB_ROLE=standby` (so it stopped writing). Route 53 marked it unhealthy; the public site moved to west. | ~70 s from east coming up to the site answering from west |
+| 2. Promote west | `promote-west`: west seeded from east's replica, came up `db_role=primary`, replicating only to `life_plan.db-west/`. | ~2 min (one App Runner update) |
+| 3. Write on west | Created contact `DRILL-SENTINEL 20261214T225741Z` on Robert's profile through the public site. It landed in west's private prefix; east's replica stayed at txid 0x11b. | — |
+| 4. Fail back | Copied west's prefix to `life_plan.db-reconciled-20261214-225810` in east's bucket (copied twice to catch late writes; west took no other writes). East restarted as primary on that prefix with health still forced failing (holding traffic on west). Verified the sentinel was in east's replica. `demote-west`, then cleared `HEALTH_FORCE_FAIL` on east. | site back on east at 23:08:42 |
+| Check | East serves the sentinel written on west during the outage. Removing it on east reached west on its next poll (txid 0x5 to 0x7). West refuses writes again. DNS records are identical to before; all 12 health-check observations pass; both regions on `sha256:321a2af5…`. | — |
+
+**Findings:**
+- **The site was read-only for about 10 minutes during fail-back.** After
+  `demote-west`, west was a standby but still serving traffic, because east's
+  health was still forced failing. Fix: release east (clear `HEALTH_FORCE_FAIL`)
+  *before* demoting west, once east is verified on the reconciled data. Update
+  `failover_control.sh` and the runbook order.
+- **The test contact still exists** (contacts table, id 6), unlinked from
+  Robert's profile so it no longer shows. The app has no endpoint to delete a
+  contact outright. Either add one, or accept a hidden orphan row.
+- **East now replicates to `life_plan.db-reconciled-20261214-225810`, not
+  `life_plan.db`.** This is correct and intended (nothing was overwritten), but
+  every future restore and the west standby now use that path. It is recorded
+  in both services' `LITESTREAM_REPLICA_PATH`. Moving back to `life_plan.db`
+  would need a fresh snapshot there first; there is no reason to.
+- **`hold-east` / `release-east` only print manual DNS steps.** The drill held
+  traffic with `HEALTH_FORCE_FAIL` instead, which worked and touched no DNS.
+  Consider making that the documented method.
+- Drill artifacts (configs before, sentinel, cookies) are in
+  `~/lp_drill_20261214/` (outside the repo, mode 700). Delete after review.
+
+### Next: a more thorough failover test (not done)
+
+The 2026-12-14 drill proved the mechanism once, with one write, at a quiet time,
+by an operator who knew exactly what to type. These would raise confidence that
+it works in a real outage:
+
+1. **Real region loss, not a flipped health check.** East kept running; only
+   its health route failed. Simulate a harder loss by pausing the east service
+   or blocking it in WAF, and check west's follower when east's bucket stops
+   receiving writes mid-stream.
+2. **Writes in flight at the moment of failure.** Run a script that writes
+   continuously (create and unlink throwaway contacts on a throwaway profile)
+   through the public site during steps 1 to 4. Afterwards, compare what the
+   script believes it wrote with what east has. Quantify the loss window (expected:
+   writes between east's last replica sync and west's last poll, up to about 15 s).
+3. **Media, not just rows.** Upload a photo and a large multipart video on west
+   while promoted. Confirm both open on east after fail-back. Uploads go to
+   separate buckets with their own replication, so this is a separate path.
+4. **Users and sessions.** Log in as each role (admin, readonly, child) on west
+   while promoted, change a password on west, and confirm that the change and
+   any token revocation hold on east after fail-back.
+5. **Email during failover.** Send an Email Center message and a contact
+   verification from west while promoted. Check SES events (SNS) reach the
+   right region and the send cap and suppression list carry back to east.
+6. **Restart west while promoted.** Confirm it restores from its private prefix,
+   not from the stale seed, and keeps every write made before the restart.
+7. **Second failover in a row.** Fail over again after fail-back, now that east
+   uses a reconciled prefix, to prove the path change doesn't break the next cycle.
+8. **Timed end-to-end with a stopwatch,** against the targets in
+   `PHASE2_FAILOVER.md` (RTO 90 to 150 s, RPO about 5 s), and with a second person
+   following only the written runbook.
+9. **Failure of the tooling itself:** an App Runner update that rolls back during
+   promote (does the script stop?), and an expired operator session mid-drill.
+10. **Front-end behavior:** the `RegionFailoverBanner` during each switch, and what
+    a user sees on a write attempt while west is a standby (the 503 message).
+
+Run items 1 to 4 and 6 to 7 together as the next drill, with a throwaway profile
+instead of Robert's. Items 5, 8 to 10 can follow separately.
+
 ### Status 2026-12-13: ENABLED in production (west is standby)
 
 - PR #25 merged and deployed 2026-12-12 to both regions as `20261213-021335`

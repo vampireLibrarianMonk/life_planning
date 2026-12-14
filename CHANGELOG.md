@@ -12,6 +12,10 @@ version remains the first line of [`VERSION`](VERSION).
   with 503. Promote and fail-back commands are in `deploy/failover_control.sh`.
   Deploy scripts now wait for each region and fail on rollback. Deployed as
   `20261213-021335` (`sha256:321a2af5…`); standby enabled 2026-12-13.
+- **Failover drill passed 2026-12-14.** East failed, west promoted, a test
+  record written on west reached east after fail-back, and west returned to
+  standby. About 21 minutes, including about 10 read-only minutes during
+  fail-back. East now replicates to `life_plan.db-reconciled-20261214-225810`.
 
 Merged to `master` after 0.7.1 but not yet given a version number.
 

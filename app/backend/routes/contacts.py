@@ -12,6 +12,7 @@ Shared recipient directory for the (future) Email and SMS centers. Key rules:
 """
 
 import hashlib
+import json
 import secrets
 from datetime import datetime, timedelta
 
@@ -19,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import dbrole
-from auth import require_admin_or_child, require_profile_access
+from auth import require_admin, require_admin_or_child, require_profile_access
 from database import get_db
 from models import (
     Contact,
@@ -27,6 +28,8 @@ from models import (
     ContactGroupMember,
     ContactMethod,
     MediaShareGrant,
+    Message,
+    MessageDraft,
     ProfileContactLink,
     ProfileMedia,
     User,
@@ -231,6 +234,67 @@ def unlink_contact(
     if link:
         db.delete(link)
         db.commit()
+
+
+@router.delete("/{contact_id}", status_code=204)
+def delete_contact(
+    profile_id: int,
+    contact_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Permanently delete a contact (admin only).
+
+    Unlike DELETE .../link, this removes the contact row itself and everything
+    that only exists for it: its email/phone methods (including verification
+    state), its links, and its group memberships. It also removes its method
+    IDs from this child's unsent drafts.
+
+    Sent-message history is kept: those rows are an immutable record of what
+    was sent and to which address (``recipient_snapshot``/``recipient_address``).
+    They are detached (``recipient_contact_id`` set to NULL), not deleted.
+
+    Scope: allowed only when this profile is the contact's ONLY link, so one
+    child's admin action cannot remove a contact another child still uses.
+    Otherwise 409; unlink instead. 404 when the contact is not linked here.
+    """
+    links = db.query(ProfileContactLink).filter(ProfileContactLink.contact_id == contact_id).all()
+    if not any(link.profile_id == profile_id for link in links):
+        raise HTTPException(status_code=404, detail="Contact not found for this profile")
+    others = sorted({link.profile_id for link in links if link.profile_id != profile_id})
+    if others:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This contact is also linked to {len(others)} other profile(s). "
+                "Unlink it here instead, or delete it from its last remaining profile."
+            ),
+        )
+    contact = db.query(Contact).filter(Contact.id == contact_id).first()
+    if contact is None:  # pragma: no cover - link implies contact exists
+        raise HTTPException(status_code=404, detail="Contact not found")
+
+    method_ids = {m.id for m in contact.methods}
+    if method_ids:
+        for draft in db.query(MessageDraft).filter(
+            MessageDraft.profile_id == profile_id, MessageDraft.status != "sent"
+        ):
+            try:
+                ids = json.loads(draft.recipient_method_ids or "[]")
+            except (ValueError, TypeError):
+                ids = []
+            kept = [i for i in ids if i not in method_ids]
+            if kept != ids:
+                draft.recipient_method_ids = json.dumps(kept)
+
+    db.query(Message).filter(Message.recipient_contact_id == contact_id).update(
+        {Message.recipient_contact_id: None}, synchronize_session=False
+    )
+    db.query(ContactGroupMember).filter(ContactGroupMember.contact_id == contact_id).delete(
+        synchronize_session=False
+    )
+    db.delete(contact)  # cascades: methods, profile links
+    db.commit()
 
 
 # --- Contact-method verification (email / SMS) -------------------------------

@@ -464,3 +464,117 @@ def test_verify_cross_profile_denied(ctx, monkeypatch):
     with pytest.raises(HTTPException) as e:
         contacts.start_verification(b, c.id, mid, db=db, _=admin)
     assert e.value.status_code == 404
+
+
+# --- Full delete (DELETE /contacts/{id}) --------------------------------------
+
+
+def _counts(db, models, cid):
+    return {
+        "contact": db.query(models.Contact).filter(models.Contact.id == cid).count(),
+        "methods": db.query(models.ContactMethod)
+        .filter(models.ContactMethod.contact_id == cid)
+        .count(),
+        "links": db.query(models.ProfileContactLink)
+        .filter(models.ProfileContactLink.contact_id == cid)
+        .count(),
+        "members": db.query(models.ContactGroupMember)
+        .filter(models.ContactGroupMember.contact_id == cid)
+        .count(),
+    }
+
+
+def test_delete_contact_removes_contact_methods_links_and_memberships(ctx):
+    contacts, models, storage, db, a, b, admin = ctx
+    c = _make_contact(contacts, db, a, admin)
+    from schemas import ContactGroupCreate
+
+    g = contacts.create_group(a, ContactGroupCreate(name="Clinic"), db=db, current_user=admin)
+    contacts.add_group_member(a, g.id, c.id, db=db)
+    assert _counts(db, models, c.id) == {"contact": 1, "methods": 1, "links": 1, "members": 1}
+
+    contacts.delete_contact(a, c.id, db=db)
+
+    assert _counts(db, models, c.id) == {"contact": 0, "methods": 0, "links": 0, "members": 0}
+    assert contacts.list_contacts(a, db=db) == []
+    # The group itself survives; only the membership is gone.
+    assert db.query(models.ContactGroup).filter(models.ContactGroup.id == g.id).count() == 1
+
+
+def test_delete_contact_keeps_sent_history_but_detaches_it(ctx):
+    contacts, models, storage, db, a, b, admin = ctx
+    c = _make_contact(contacts, db, a, admin)
+    msg = models.Message(
+        profile_id=a,
+        recipient_contact_id=c.id,
+        recipient_address="dr@example.com",
+        recipient_snapshot='{"name": "Dr. Sample"}',
+        content_snapshot="{}",
+        idempotency_key="k-delete-1",
+        status="submitted",
+    )
+    db.add(msg)
+    db.commit()
+
+    contacts.delete_contact(a, c.id, db=db)
+
+    kept = db.query(models.Message).filter(models.Message.id == msg.id).one()
+    assert kept.recipient_contact_id is None  # detached
+    assert kept.recipient_address == "dr@example.com"  # what was sent is preserved
+
+
+def test_delete_contact_strips_its_methods_from_unsent_drafts_only(ctx):
+    import json as _json
+
+    contacts, models, storage, db, a, b, admin = ctx
+    c = _make_contact(contacts, db, a, admin)
+    mid = db.query(models.ContactMethod).filter(models.ContactMethod.contact_id == c.id).one().id
+    draft = models.MessageDraft(profile_id=a, recipient_method_ids=_json.dumps([mid, 9999]))
+    sent = models.MessageDraft(profile_id=a, recipient_method_ids=_json.dumps([mid]), status="sent")
+    db.add_all([draft, sent])
+    db.commit()
+
+    contacts.delete_contact(a, c.id, db=db)
+
+    db.refresh(draft)
+    db.refresh(sent)
+    assert _json.loads(draft.recipient_method_ids) == [9999]
+    assert _json.loads(sent.recipient_method_ids) == [mid]  # sent drafts are history
+
+
+def test_delete_contact_refused_when_another_profile_still_uses_it(ctx):
+    contacts, models, storage, db, a, b, admin = ctx
+    c = _make_contact(contacts, db, a, admin)
+    db.add(models.ProfileContactLink(profile_id=b, contact_id=c.id, roles="other"))
+    db.commit()
+
+    with pytest.raises(HTTPException) as e:
+        contacts.delete_contact(a, c.id, db=db)
+    assert e.value.status_code == 409
+    assert _counts(db, models, c.id)["contact"] == 1  # nothing deleted
+
+
+def test_delete_contact_not_linked_to_this_profile_is_404(ctx):
+    contacts, models, storage, db, a, b, admin = ctx
+    c = _make_contact(contacts, db, a, admin)
+    with pytest.raises(HTTPException) as e:
+        contacts.delete_contact(b, c.id, db=db)
+    assert e.value.status_code == 404
+    assert _counts(db, models, c.id)["contact"] == 1
+
+
+def test_delete_contact_unknown_id_is_404(ctx):
+    contacts, models, storage, db, a, b, admin = ctx
+    with pytest.raises(HTTPException) as e:
+        contacts.delete_contact(a, 424242, db=db)
+    assert e.value.status_code == 404
+
+
+def test_delete_contact_is_admin_only():
+    import inspect
+
+    import routes.contacts as rc
+    from auth import require_admin
+
+    dep = inspect.signature(rc.delete_contact).parameters["_"].default
+    assert getattr(dep, "dependency", None) is require_admin

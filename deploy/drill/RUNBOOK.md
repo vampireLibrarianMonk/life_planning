@@ -44,34 +44,27 @@ Pass criteria:
 - No acknowledged write (201) is missing later (checked in Phase 4).
 - The read-only window (503s) is under 3 minutes for each switch.
 
-## Phase 2: restart the promoted west (B)
+## Phase 2: restart the promoted west (B) — DO NOT, until writes are fenced
 
-```bash
-# Same image, same env: forces a fresh container that must restore from
-# west's PRIVATE prefix, not the original seed.
-. deploy/lib_apprunner.sh
-update_image "$SERVICE_ARN_WEST" us-west-2 \
-  "$(aws apprunner describe-service --service-arn "$SERVICE_ARN_WEST" --region us-west-2 \
-     --query 'Service.SourceConfiguration.ImageRepository.ImageIdentifier' --output text)" \
-  "$(current_image_config "$SERVICE_ARN_WEST" us-west-2)"
-```
-
-Pass criteria: west's log shows `private replica already has data; not seeding`,
-and Phase 4 finds every write made before the restart.
+Restarting a writer in place is unsafe: App Runner keeps the old container
+serving for ~1.5 min while the new one starts, and writes in that window are
+lost (20 were on 2026-12-15). The tooling now avoids writer-to-writer restarts
+entirely (see `failover_control.sh` header). Skip this phase until the app has
+a write fence; then re-enable it as a test of that fence.
 
 ## Phase 3: fail back (B), writer still running in A
 
 ```bash
-./deploy/failover_control.sh reconcile-to-east   # copies DB (new prefix) + west-created uploads
-./deploy/failover_control.sh release-east        # site -> east
+./deploy/failover_control.sh freeze-west         # west read-only; writer sees 503s from here
+./deploy/failover_control.sh reconcile-to-east   # waits for west's prefix to settle, copies DB (new prefix) + uploads
+./deploy/failover_control.sh release-east        # east becomes the writer; site -> east
 ./deploy/failover_control.sh demote-west         # west follows east again
 ```
 
 Pass criteria:
-- `reconcile-to-east` prints no "reached west's replica after the copy" warning.
-  If it does, the writer was writing on west during the copy; those writes are
-  what Phase 4 should report as lost. Record the count.
-- The site is never read-only for longer than one DNS switch (release first).
+- `reconcile-to-east` does not abort ("prefix changed during the copy").
+- The read-only window (writer 503s from freeze-west to release-east) is
+  recorded; expected 10 to 15 minutes.
 
 Then stop the writer in **A** (Ctrl-C).
 

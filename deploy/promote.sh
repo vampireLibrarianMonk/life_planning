@@ -27,6 +27,7 @@ promote() {
   echo "[promote] $reg -> $image_id"
   update_image "$svc" "$reg" "$image_id" "$(current_image_config "$svc" "$reg")"
 }
+writer_deploy_guard "$SERVICE_ARN" us-east-1 || exit 1
 promote "$SERVICE_ARN" us-east-1 || { echo "[promote] FAILED in us-east-1; west NOT updated." >&2; exit 1; }
 if [[ -n "${SERVICE_ARN_WEST:-}" ]]; then
   sleep 30

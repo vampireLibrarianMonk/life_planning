@@ -10,26 +10,37 @@
 # overwrite east's history.
 #
 # USAGE
-#   ./deploy/failover_control.sh status            # DNS, health, roles, digests, replica freshness
+#   ./deploy/failover_control.sh status            # DNS, health, roles, digests, replica paths
 #   ./deploy/failover_control.sh standby-west      # one-time cutover: west becomes a read-only follower of east
-#   ./deploy/failover_control.sh hold-east         # east fails its health check and stops writing (traffic -> west)
-#   ./deploy/failover_control.sh promote-west      # make west the writer (only after hold-east, or east is down)
-#   ./deploy/failover_control.sh reconcile-to-east # copy west's DB (to a NEW prefix) and uploads to east; east restarts on it, still held
-#   ./deploy/failover_control.sh release-east      # east passes its health check again (traffic -> east)
-#   ./deploy/failover_control.sh demote-west       # return west to read-only standby (only after release-east)
+#   ./deploy/failover_control.sh hold-east         # east fails its health check and becomes read-only (traffic -> west)
+#   ./deploy/failover_control.sh promote-west      # west becomes the writer, on a NEW private prefix
+#   ./deploy/failover_control.sh freeze-west       # west becomes read-only (follows its own prefix) so its data stops changing
+#   ./deploy/failover_control.sh reconcile-to-east # copy west's DB (to a NEW prefix) and uploads to east; east follows it read-only
+#   ./deploy/failover_control.sh release-east      # east becomes the writer and passes its health check (traffic -> east)
+#   ./deploy/failover_control.sh demote-west       # west follows east again
 #
 # ORDER
 #   Failover:  hold-east -> promote-west
-#   Fail-back: reconcile-to-east -> (verify) -> release-east -> demote-west
+#   Fail-back: freeze-west -> reconcile-to-east -> (verify) -> release-east -> demote-west
 #
-# release-east MUST come before demote-west. Demoting first leaves a read-only
-# west serving all traffic until east is released (about 10 minutes in the
-# 2026-12-14 drill). demote-west refuses to run while east is held.
+# WHY EVERY STEP IS A ROLE CHANGE (learned in the 2026-12-15 drill)
+# App Runner keeps the OLD container serving for ~1.5 min (and alive for several
+# more) while the NEW one starts. If both are writers on the same replica, the
+# new one restores a snapshot and misses the old one's later writes, and both
+# write the same transaction numbers. So no step here restarts a writer into a
+# writer: every restart is standby->primary or primary->standby, and a standby
+# never writes. freeze-west exists so west's data is final before the copy;
+# without it, writes that reach west after the copy are lost (38 were, in the drill).
 #
-# Holding east uses HEALTH_FORCE_FAIL=1 (east's /api/health returns 503, so
-# Route 53 routes to west) plus DB_ROLE=standby (east stops writing). No DNS
-# records are edited. A real outage needs no hold: east is already down; start
-# at promote-west, and run hold-east before east comes back.
+# The site is read-only from freeze-west until release-east finishes
+# (two App Runner updates plus the copy; roughly 10 to 15 minutes).
+#
+# Holding east uses HEALTH_FORCE_FAIL=1 (east's /api/health returns 503) plus
+# DB_ROLE=standby. Route 53's east health check targets east's OWN App Runner
+# hostname (changed 2026-12-15); it used to target the public domain, so once
+# traffic moved to west it measured west and sent traffic back to east.
+# A real outage needs no hold: start at promote-west, and run hold-east before
+# east comes back.
 #
 # Mutating subcommands require a typed confirmation. All resource IDs come from
 # .arn-env.
@@ -40,7 +51,6 @@ set -a; . ./.arn-env; set +a
 PRIMARY_HC="5a717b94-b385-4f16-9ce4-edf9ab1e49f1"
 EAST_DB="${DB_REPLICA_BUCKET:?}"
 WEST_DB="${DB_REPLICA_BUCKET_WEST:?}"
-WEST_PRIVATE_PATH="life_plan.db-west"
 SITE="https://life-planning.my-deployment.com"
 
 # shellcheck source=deploy/lib_apprunner.sh
@@ -131,79 +141,109 @@ case "$cmd" in
       exit 2
     fi
     echo "This makes us-west-2 the WRITER."
-    echo "West seeds from the replica it was following, then replicates ONLY to"
-    echo "  s3://$WEST_DB/$WEST_PRIVATE_PATH/  (never east's history)."
+    echo "West seeds from the replica it was following, then replicates ONLY to a"
+    echo "new private prefix in s3://$WEST_DB/ (never east's history)."
     _confirm "PROMOTE-WEST"
     follow_bucket="$(west_env DB_REPLICA_BUCKET)"; follow_path="$(west_env LITESTREAM_REPLICA_PATH)"
     [ "$follow_path" = "None" ] && follow_path="life_plan.db"
+    # A NEW private prefix every time. Reusing one prefix across promotions
+    # made the 2026-12-15 promotion find the previous drill's data there, skip
+    # seeding, and start from a day-old database.
+    promoted_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    private="life_plan.db-west-$(date -u +%Y%m%d-%H%M%S)"
     set_west_env DB_ROLE=primary DB_REPLICA_BUCKET="$WEST_DB" \
-      LITESTREAM_REPLICA_REGION=us-west-2 LITESTREAM_REPLICA_PATH="$WEST_PRIVATE_PATH" \
+      LITESTREAM_REPLICA_REGION=us-west-2 LITESTREAM_REPLICA_PATH="$private" \
       DB_SEED_REPLICA_URL="s3://$follow_bucket/$follow_path?region=us-east-1" \
-      DB_PROMOTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      DB_PROMOTED_AT="$promoted_at"
     echo "West is now primary. Verify: $SITE/api/health shows us-west-2 primary."
     ;;
 
-  reconcile-to-east)
-    # East must start from WEST's data, because west took the writes. Copy
-    # west's private replica into a FRESH prefix in east's bucket and restart
-    # east as primary on it, STILL HELD, so it can be verified before traffic
-    # returns. Nothing in east's existing prefixes is deleted or overwritten.
-    [ "$(west_env DB_ROLE)" = "primary" ] || { echo "west is not primary; nothing to reconcile." >&2; exit 2; }
+  freeze-west)
+    # Make west read-only WITHOUT losing anything: west becomes a standby that
+    # follows its OWN private prefix. The old (writer) container keeps serving
+    # during App Runner's switch; its writes land in that prefix and the new
+    # standby applies them. After this, west's data cannot change.
+    [ "$(west_env DB_ROLE)" = "primary" ] || { echo "west is not primary; nothing to freeze." >&2; exit 2; }
     [ "$(east_env HEALTH_FORCE_FAIL)" = "1" ] || { echo "east is not held; run hold-east first." >&2; exit 2; }
+    private="$(west_env LITESTREAM_REPLICA_PATH)"
+    echo "West becomes READ-ONLY, following s3://$WEST_DB/$private/. The site is"
+    echo "read-only from now until release-east finishes."
+    _confirm "FREEZE-WEST"
+    set_west_env DB_ROLE=standby DB_REPLICA_BUCKET="$WEST_DB" \
+      LITESTREAM_REPLICA_REGION=us-west-2 LITESTREAM_REPLICA_PATH="$private" DB_SEED_REPLICA_URL=
+    echo "Next: reconcile-to-east."
+    ;;
+
+  reconcile-to-east)
+    # East must start from WEST's data. Copy west's (frozen) private replica to
+    # a FRESH prefix in east's bucket, plus uploads west created, and point east
+    # at it as a READ-ONLY standby so it can be verified. Nothing in any
+    # existing prefix is deleted or overwritten.
+    [ "$(east_env HEALTH_FORCE_FAIL)" = "1" ] || { echo "east is not held; run hold-east first." >&2; exit 2; }
+    [ "$(west_env DB_ROLE)" = "standby" ] && [ "$(west_env DB_REPLICA_BUCKET)" = "$WEST_DB" ] || {
+      echo "west is not frozen (must be a standby on its own bucket). Run freeze-west first." >&2; exit 2; }
+    src="$(west_env LITESTREAM_REPLICA_PATH)"
     stamp="$(date -u +%Y%m%d-%H%M%S)"
     dest="life_plan.db-reconciled-$stamp"
-    echo "Copies s3://$WEST_DB/$WEST_PRIVATE_PATH/ -> s3://$EAST_DB/$dest/"
-    echo "and restarts east as PRIMARY on it, still held (health failing)."
+    echo "Copies s3://$WEST_DB/$src/ -> s3://$EAST_DB/$dest/ (plus uploads west created),"
+    echo "then points east at it as a read-only standby, still held."
     _confirm "RECONCILE-TO-EAST"
-    aws s3 sync "s3://$WEST_DB/$WEST_PRIVATE_PATH/" "s3://$EAST_DB/$dest/" \
-      --sse aws:kms --source-region us-west-2 --region us-east-1
-    # Uploads made on west while it was primary (photos, videos, attachments)
-    # live in west's uploads bucket, which does NOT replicate back to east.
-    # Copy ONLY objects west created itself (no ReplicationStatus) since it was
-    # promoted. A blanket sync would resurrect files that were deleted on east,
-    # because east's deletes are not replicated to west.
+    # The replaced writer container can stay alive for minutes; wait until the
+    # prefix has had no new object for 60 s before copying.
+    while :; do
+      newest="$(aws s3api list-objects-v2 --region us-west-2 --bucket "$WEST_DB" --prefix "$src/" \
+        --query 'max_by(Contents,&LastModified).LastModified' --output text)"
+      age=$(( $(date -u +%s) - $(date -u -d "$newest" +%s) ))
+      [ "$age" -ge 60 ] && break
+      echo "  west prefix changed ${age}s ago; waiting for it to be quiet for 60s..."; sleep 15
+    done
+    aws s3 sync "s3://$WEST_DB/$src/" "s3://$EAST_DB/$dest/" \
+      --sse aws:kms --source-region us-west-2 --region us-east-1 --only-show-errors
+    late="$(aws s3 sync --dryrun "s3://$WEST_DB/$src/" "s3://$EAST_DB/$dest/" \
+      --source-region us-west-2 --region us-east-1 | wc -l)"
+    [ "$late" -eq 0 ] || { echo "ABORT: west's prefix changed during the copy ($late objects). Is west really frozen?" >&2; exit 3; }
+    # Uploads made on west while it was primary live in west's uploads bucket,
+    # which does NOT replicate back to east. Copy only objects west created
+    # itself (no ReplicationStatus) since promotion; a blanket sync would
+    # resurrect files deleted on east.
     east_up="$(east_env UPLOADS_BUCKET)"; west_up="$(west_env UPLOADS_BUCKET)"
     since="$(west_env DB_PROMOTED_AT)"
     if [ "$since" = "None" ] || [ -z "$since" ]; then
       echo "WARNING: west has no DB_PROMOTED_AT; NOT copying uploads. Check west's uploads bucket by hand." >&2
     else
-      echo "Copying uploads west created since $since: s3://$west_up -> s3://$east_up"
       n=0
       while IFS=$'\t' read -r key _; do
-        [ -n "$key" ] || continue
+        [ -n "$key" ] && [ "$key" != "None" ] || continue
         rs="$(aws s3api head-object --region us-west-2 --bucket "$west_up" --key "$key" --query ReplicationStatus --output text)"
-        [ "$rs" = "None" ] || continue   # REPLICA = came from east; skip
+        [ "$rs" = "None" ] || continue
         aws s3 cp "s3://$west_up/$key" "s3://$east_up/$key" --sse aws:kms \
           --source-region us-west-2 --region us-east-1 --only-show-errors
         n=$((n + 1))
       done < <(aws s3api list-objects-v2 --region us-west-2 --bucket "$west_up" \
         --query "Contents[?LastModified>='$since'].[Key,LastModified]" --output text)
-      echo "Copied $n upload(s) created on west."
+      echo "Copied $n upload(s) created on west since $since."
     fi
-    set_east_env HEALTH_FORCE_FAIL=1 DB_ROLE= LITESTREAM_REPLICA_REGION= LITESTREAM_REPLICA_PATH="$dest"
-    # Writes that reached west after the copy are not on east. Report them.
-    late="$(aws s3 sync --dryrun "s3://$WEST_DB/$WEST_PRIVATE_PATH/" "s3://$EAST_DB/$dest/" \
-      --source-region us-west-2 --region us-east-1 | wc -l)"
-    if [ "$late" -gt 0 ]; then
-      echo "WARNING: $late object(s) reached west's replica after the copy; those writes are NOT on east." >&2
-      echo "         Investigate before release-east (PHASE2_FAILOVER.md, Fail-back)." >&2
-    fi
-    echo "East is primary on $dest and still held."
-    echo "VERIFY east has the outage writes (restore check in PHASE2_FAILOVER.md), then release-east."
+    set_east_env HEALTH_FORCE_FAIL=1 DB_ROLE=standby LITESTREAM_REPLICA_REGION=us-east-1 \
+      LITESTREAM_REPLICA_PATH="$dest"
+    echo "East follows $dest read-only and is still held."
+    echo "VERIFY east's data (restore check in PHASE2_FAILOVER.md), then release-east."
     ;;
 
   release-east)
-    # Put east back in service. Run BEFORE demote-west.
-    if [ "$(east_env DB_ROLE)" = "standby" ]; then
-      echo "east is still a standby. If west took writes, run reconcile-to-east first." >&2
-      echo "If west took NO writes, re-run with RELEASE_WITHOUT_RECONCILE=1." >&2
-      [ "${RELEASE_WITHOUT_RECONCILE:-0}" = "1" ] || exit 2
+    # East becomes the writer (standby -> primary: safe, the old container is
+    # read-only) and passes its health check, so traffic returns to east.
+    [ "$(east_env DB_ROLE)" = "standby" ] || { echo "east is not a held standby; nothing to release." >&2; exit 2; }
+    if [ "$(west_env DB_ROLE)" = "primary" ] && [ "${RELEASE_WITH_WEST_PRIMARY:-0}" != "1" ]; then
+      echo "west is still a WRITER. Releasing east now would make two writers." >&2
+      echo "Run freeze-west and reconcile-to-east first. If west took NO writes" >&2
+      echo "(aborted failover), re-run with RELEASE_WITH_WEST_PRIMARY=1 and then demote-west." >&2
+      exit 2
     fi
-    echo "East passes its health check again and resumes as the writer."
-    echo "Traffic returns to east within ~2 minutes. Then run demote-west."
+    echo "East becomes the writer on $(east_env LITESTREAM_REPLICA_PATH) and passes its health"
+    echo "check; traffic returns to east within ~2 minutes. Then run demote-west."
     _confirm "RELEASE-EAST"
     set_east_env HEALTH_FORCE_FAIL= DB_ROLE= LITESTREAM_REPLICA_REGION=
-    wait_for_site "us-east-1 None" || wait_for_site "us-east-1 primary"
+    wait_for_site "us-east-1 primary"
     echo "Next: demote-west."
     ;;
 

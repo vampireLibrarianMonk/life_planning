@@ -71,6 +71,7 @@ promote() {
 
 # East first. Stop if it fails, so a bad image never reaches the standby.
 echo "[promote] east…"
+writer_deploy_guard "$SERVICE_ARN" us-east-1 || exit 1
 promote "$SERVICE_ARN" us-east-1 || { echo "[promote] FAILED in us-east-1; west NOT updated." >&2; exit 1; }
 if [[ -n "${SERVICE_ARN_WEST:-}" ]]; then
   echo "[promote] west (waiting ~30s for ECR cross-region replication of the digest)…"

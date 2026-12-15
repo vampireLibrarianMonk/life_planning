@@ -40,18 +40,18 @@ file.
 
 ## Open PRs (user action)
 
+(Merged since writing: #28.)
+
 1. **#29 `feat/write-fence`**: the real fix for writes lost when two writer
    containers overlap during a restart/deploy. Built and tested, **not merged**.
    Details in the backlog ("Write fence: BUILT 2026-12-15").
-2. **#28 `docs/failback-2026-12-15`**: backlog record of the 2026-12-15 fail-back
-   and cleanup. Still **open**; the user said "Merged" but #28 is not merged
-   (may have meant #27). Ask.
+2. **#28 `docs/failback-2026-12-15`**: merged 2026-12-15 07:5x (`9b5e65a`).
 3. Old, unmerged, untouched: `docs/lesson-visibility-backlog`, `docs/s3-uploads-cors`.
 4. 25 merged branches still exist on the remote; the user hasn't asked to delete them.
 
 ## Next steps, in order
 
-1. User merges #29 (and #28).
+1. User merges #29 (CI was running at 07:54; a backlog conflict with #28 was resolved by merging master into the branch).
 2. **Deploy at a quiet time** with `./deploy/build_push.sh`. The first deploy of
    the fence still has the old overlap risk, so `writer_deploy_guard` will ask
    to type `WRITER-DEPLOY`. Later deploys are protected (the guard checks

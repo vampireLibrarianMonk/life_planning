@@ -1091,6 +1091,38 @@ container entrypoint boots fine against it. So the crash was most likely a
 timing race during restore (probably the deploy overlap), not a bad replica.
 Option C removes the race because west never writes to the replica east owns.
 
+### Thorough failover drill 2026-12-15 (00:18 to 00:43 UTC): STOPPED, 3 bugs found
+
+Run with `deploy/drill/drill.py` (throwaway profile id 2, continuous writer
+through the public site, 552 attempts, 230 acknowledged). Robert's profile was
+not touched; his data is identical in every copy checked (689 entries, 41 media).
+
+| # | Finding | Evidence | Fix |
+|---|---|---|---|
+| 1 | **East's health check measured west.** It targeted `life-planning.my-deployment.com`, the failover record itself. Once traffic moved to west, west's 200 made "east" look healthy and Route 53 sent traffic back to the held east: the site flapped between regions all drill. A held east even took 3 writes. Present since the failover pair was built; earlier drills only flipped the path. | Checker IPs were east's, then west's; writer timeline alternated regions every 1 to 2 min. | **Done 2026-12-15:** health check `5a717b94…` now targets `cdpa6wyfze.us-east-1.awsapprunner.com` (like west's check). Verified: all 6 checkers hit east; site stayed on west. Revert: `~/lp_drill_20261214/hc_east_before_fqdn_change.json`. |
+| 2 | **Promotion skipped seeding** because the shared private prefix `life_plan.db-west/` still held the previous drill's 7 files. West started from a day-old database, missing 48 acknowledged writes and the throwaway profile itself. | West seeded at 00:23:28; its DB lacks profile 2 and seq 1 to 44. | `promote-west` now uses a **new prefix per promotion** (`life_plan.db-west-<timestamp>`). Tested locally. |
+| 3 | **In-place restart of a writer loses writes.** App Runner served the old container ~1.5 min after the new one restored; both wrote the same transaction numbers; 20 acknowledged writes (00:34:05 to 00:35:02) are in no replica. The same window exists on **every deploy of the writer region**. | 5 L0 keys written twice in west's prefix in that window; old container's last 201 at 00:35:02. | Fail-back no longer restarts a writer into a writer (`freeze-west` added; east is reconciled as a standby and only then promoted). Deploys of the writer now warn and require confirmation (`writer_deploy_guard`). **Not fixed: a real write fence in the app** (see below). |
+
+Also confirmed: `reconcile-to-east`'s late-write warning was correct (38 writes
+reached west after the copy). The new `freeze-west` step removes that window.
+
+**State left after the drill (2026-12-15 01:06 UTC):** west is the writer on
+`life_plan.db-west`, serving the site; east is a held standby. Robert's data on
+west matches east's pre-drill copy except the 2026-12-14 sentinel link (an
+artifact of bug 2). Fail-back to east is pending the fixes above being deployed.
+
+### Next: write fence (not done)
+
+Every deploy of the writer region runs two writer containers for ~1.5 min.
+Options, roughly in order of effort:
+1. **Deploy only when idle** (current mitigation: `writer_deploy_guard`).
+2. **Fence in the app:** at startup, the new container writes a "generation"
+   marker to S3 (conditional put); every write request checks the newest marker
+   (cached for a second) and the old container returns 503 once a newer
+   generation exists. Litestream then only sees writes from one container.
+3. Litestream's own lease (`s3lease`, new in 0.5.20) once it is documented for
+   `replicate`.
+
 ### Failover drill 2026-12-14: PASS
 
 Ran 22:48 to 23:09 UTC (about 21 minutes). Every step used the shipped tooling

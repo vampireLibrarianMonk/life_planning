@@ -70,16 +70,23 @@ PY
 # writer_deploy_guard SERVICE_ARN REGION
 # A deploy of a WRITER region (DB_ROLE primary/unset) replaces its container:
 # App Runner keeps the old one serving for ~1.5 min while the new one starts.
-# Both run as writers on the same replica, so a write accepted by the old one
-# after the new one restored is lost (20 were in the 2026-12-15 drill).
-# Until writes are fenced in the app, deploy a writer only when nobody is
-# writing. This prints the warning and asks; set DEPLOY_WRITER_ACK=1 to skip.
+# The write fence (writefence.py) makes this safe once the RUNNING image has
+# it: the new container claims a newer generation and the old one refuses
+# writes. The guard therefore only asks when the running image predates the
+# fence (its /api/health has no write_fence block). DEPLOY_WRITER_ACK=1 skips.
 writer_deploy_guard() {
   local role
   role="$(aws apprunner describe-service --service-arn "$1" --region "$2" \
     --query 'Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables.DB_ROLE' --output text)"
   [ "$role" = "standby" ] && return 0
   [ "${DEPLOY_WRITER_ACK:-0}" = "1" ] && { echo "[guard] $2 is a writer; DEPLOY_WRITER_ACK=1 set."; return 0; }
+  local url fenced
+  url="$(aws apprunner describe-service --service-arn "$1" --region "$2" --query 'Service.ServiceUrl' --output text)"
+  fenced="$(curl -s -m 8 "https://$url/api/health" 2>/dev/null | python3 -c "import sys,json;print(json.load(sys.stdin)['config']['write_fence']['enabled'])" 2>/dev/null || echo unknown)"
+  if [ "$fenced" = "True" ]; then
+    echo "[guard] $2 is a writer with the write fence active; the old container will refuse writes once the new one claims."
+    return 0
+  fi
   echo "[guard] $2 is the WRITER. During this deploy two containers write for ~1.5 min;"
   echo "        any write in that window can be lost. Deploy only when nobody is using the app."
   read -r -p "Type WRITER-DEPLOY to continue: " ans

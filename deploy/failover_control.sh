@@ -23,6 +23,12 @@
 #   Failover:  hold-east -> promote-west
 #   Fail-back: freeze-west -> reconcile-to-east -> (verify) -> release-east -> demote-west
 #
+# WRITE FENCE (2026-12-15): every writer container claims a generation in
+# <replica prefix>/writer-generation.json BEFORE restoring; an older writer
+# refuses commits (503) once a newer one has claimed. That makes in-place
+# restarts and deploys of a writer safe. The role-change ordering below is kept
+# anyway: it also bounds the read-only window and never relies on timing.
+#
 # WHY EVERY STEP IS A ROLE CHANGE (learned in the 2026-12-15 drill)
 # App Runner keeps the OLD container serving for ~1.5 min (and alive for several
 # more) while the NEW one starts. If both are writers on the same replica, the

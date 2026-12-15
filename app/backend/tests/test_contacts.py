@@ -441,6 +441,7 @@ def test_verify_real_backend_not_provisioned_is_503(ctx, monkeypatch):
 
     monkeypatch.setenv("NOTIFY_EMAIL_BACKEND", "ses")
     monkeypatch.delenv("NOTIFY_EMAIL_FROM", raising=False)
+    monkeypatch.delenv("SES_SENDER", raising=False)  # set in operator shells (.arn-env)
     notify.reset_senders()
 
     c = _contact_with_email(contacts, db, a, admin)

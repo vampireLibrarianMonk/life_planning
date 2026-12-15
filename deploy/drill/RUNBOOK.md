@@ -44,13 +44,19 @@ Pass criteria:
 - No acknowledged write (201) is missing later (checked in Phase 4).
 - The read-only window (503s) is under 3 minutes for each switch.
 
-## Phase 2: restart the promoted west (B) — DO NOT, until writes are fenced
+## Phase 2: restart the promoted west (B) — tests the write fence
 
-Restarting a writer in place is unsafe: App Runner keeps the old container
-serving for ~1.5 min while the new one starts, and writes in that window are
-lost (20 were on 2026-12-15). The tooling now avoids writer-to-writer restarts
-entirely (see `failover_control.sh` header). Skip this phase until the app has
-a write fence; then re-enable it as a test of that fence.
+```bash
+# Forces a new container with the same image and env while the writer keeps
+# writing. The new container claims a newer fence generation BEFORE it
+# restores; the old one must refuse writes (503) from then on.
+aws apprunner start-deployment --service-arn "$SERVICE_ARN_WEST" --region us-west-2
+. deploy/lib_apprunner.sh && wait_for_operation "$SERVICE_ARN_WEST" us-west-2
+```
+
+Pass criteria: west's new log shows `write fence: claimed generation N`; the
+writer sees a short run of 503s, then 201s again; Phase 4 finds every write
+made before, during and after the restart.
 
 ## Phase 3: fail back (B), writer still running in A
 

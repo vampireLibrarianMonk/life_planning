@@ -45,6 +45,10 @@ These are independent of `DEPLOY_MODE`. Defaults come from the code.
 | `LITESTREAM_REPLICA_PATH` | `life_plan.db` | Prefix inside the replica bucket. A promoted west uses `life_plan.db-west`, so it never writes east's history. |
 | `LITESTREAM_REPLICA_REGION` | `AWS_REGION` | Region of the replica bucket. A standby following east sets `us-east-1`. |
 | `DB_SEED_REPLICA_URL` | (unset) | Promotion only: if the private replica is empty, seed the database from this replica URL first. Set by `failover_control.sh promote-west`. |
+| `WRITE_FENCE` | `1` | `0` disables the write fence (do not, in production). |
+| `WRITE_FENCE_CHECK_SECONDS` | `1.0` | How long a writer trusts its last fence check before re-reading S3. |
+| `WRITE_FENCE_DRAIN_SECONDS` | `5` | Entrypoint wait between claiming the fence and restoring, so an older container's last commits reach the replica. Must exceed CHECK_SECONDS plus Litestream's 1 s sync. |
+| `WRITE_FENCE_CLAIM_FILE` | `<backend>/.writer-generation` | Where the entrypoint records the claimed generation for the app. |
 | `ADMIN_FORCE_SYNC` | (unset) | `1` re-syncs the admin password from the secret at boot. |
 
 Production (both regions) sets: `ADMIN_SECRET_ARN`, `AWS_REGION`,

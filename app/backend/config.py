@@ -161,4 +161,5 @@ def public_summary() -> dict:
         "mode": DEPLOY_MODE,
         "region": AWS_REGION if IS_AWS else None,
         "db_role": dbrole.current_role(),
+        "write_fence": __import__("writefence").FENCE.status(),
     }

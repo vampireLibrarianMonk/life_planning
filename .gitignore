@@ -56,3 +56,6 @@ later_inclusion/
 
 # Local dev-server launchers (not for the repo)
 app/backend/_devserver*.sh
+
+# write-fence claim file (runtime only)
+app/backend/.writer-generation

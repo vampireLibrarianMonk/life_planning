@@ -53,7 +53,7 @@ _docs_kwargs = (
 app = FastAPI(title="Life Plan Tracker", version="0.1.0", **_docs_kwargs)
 
 
-@app.exception_handler(writefence.WriteFenced)
+@app.exception_handler(writefence.WriteFencedError)
 async def _write_fenced(_request, _exc):
     # A newer container has taken over as the writer. Nothing was committed;
     # the client can retry and will reach the new container.

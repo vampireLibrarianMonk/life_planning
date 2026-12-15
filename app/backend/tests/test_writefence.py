@@ -4,6 +4,7 @@ conditional-put rules (If-None-Match / If-Match) as real S3, which a probe on
 2026-12-15 confirmed for the DB bucket.
 """
 
+# ruff: noqa: N803  (the fake mirrors boto3's CamelCase keyword arguments)
 import importlib
 import json
 import sys
@@ -34,7 +35,7 @@ class FakeS3:
             body, etag = self.objects[(Bucket, Key)]
 
         class _B:
-            def read(self_inner):
+            def read(self):
                 return body
 
         return {"Body": _B(), "ETag": etag}
@@ -76,11 +77,11 @@ def test_newer_claim_fences_the_older_container():
     new.claim("b", "p", None)
     assert (old.generation, new.generation) == (1, 2)
     old._checked_at = 0  # skip the cache
-    with pytest.raises(wf.WriteFenced):
+    with pytest.raises(wf.WriteFencedError):
         old.check()
     # Once fenced, it stays fenced without asking S3 again.
     fake.fail_reads = True
-    with pytest.raises(wf.WriteFenced):
+    with pytest.raises(wf.WriteFencedError):
         old.check()
     fake.fail_reads = False
     new._checked_at = 0
@@ -122,7 +123,7 @@ def test_unreachable_s3_refuses_the_write():
     f.claim("b", "p", None)
     fake.fail_reads = True
     f._checked_at = 0
-    with pytest.raises(wf.WriteFenced):
+    with pytest.raises(wf.WriteFencedError):
         f.check()
 
 
@@ -170,7 +171,7 @@ def test_commit_is_refused_after_a_newer_writer_claims(monkeypatch, tmp_path):
     wf.FENCE._checked_at = 0
 
     db.execute(t.insert().values(x=2))
-    with pytest.raises(wf.WriteFenced):
+    with pytest.raises(wf.WriteFencedError):
         db.commit()
     db.rollback()
     db.close()
@@ -187,7 +188,16 @@ def test_fenced_request_returns_503(monkeypatch, tmp_path):
     monkeypatch.delenv("DB_ROLE", raising=False)
     monkeypatch.delenv("DB_REPLICA_BUCKET", raising=False)
     for m in list(sys.modules):
-        if m in {"database", "config", "models", "auth", "storage", "main", "dbrole", "writefence"} or m.startswith("routes"):
+        if m in {
+            "database",
+            "config",
+            "models",
+            "auth",
+            "storage",
+            "main",
+            "dbrole",
+            "writefence",
+        } or m.startswith("routes"):
             sys.modules.pop(m, None)
     main = importlib.import_module("main")
     main.seed_admin()
@@ -195,7 +205,12 @@ def test_fenced_request_returns_503(monkeypatch, tmp_path):
     from starlette.testclient import TestClient
 
     client = TestClient(main.app)
-    assert client.post("/api/auth/login", json={"username": "admin", "password": "changeme"}).status_code == 200
+    assert (
+        client.post(
+            "/api/auth/login", json={"username": "admin", "password": "changeme"}
+        ).status_code
+        == 200
+    )
 
     fake = FakeS3()
     wf.FENCE._s3 = fake
@@ -205,7 +220,9 @@ def test_fenced_request_returns_503(monkeypatch, tmp_path):
     newer.claim("b", "p", None)
     wf.FENCE._checked_at = 0
 
-    r = client.post("/api/profiles/", json={"name": "Must Not Persist", "date_of_birth": "2020-01-01"})
+    r = client.post(
+        "/api/profiles/", json={"name": "Must Not Persist", "date_of_birth": "2020-01-01"}
+    )
     assert r.status_code == 503
     assert r.headers.get("retry-after") == "5"
     assert client.get("/api/health").json()["config"]["write_fence"]["fenced"] is True

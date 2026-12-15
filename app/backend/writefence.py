@@ -15,7 +15,7 @@ The fence:
   and claims again.
 - Before every commit, the container compares its generation to the current one
   in S3 (cached for ``CHECK_SECONDS``). If a newer container has claimed, the
-  commit is refused with :class:`WriteFenced`, and the app answers 503.
+  commit is refused with :class:`WriteFencedError`, and the app answers 503.
 - The check runs inside the database session's ``before_commit`` hook, so all
   writes are covered without touching each route.
 
@@ -50,7 +50,7 @@ CLAIM_FILE = os.getenv(
 )
 
 
-class WriteFenced(Exception):
+class WriteFencedError(Exception):
     """This container is no longer the newest writer; it must not commit."""
 
 
@@ -119,37 +119,42 @@ class _Fence:
             self.generation = current + 1
             self.enabled = True
             self._checked_at = time.monotonic()
-            log.warning("write fence: claimed generation %s at s3://%s/%s",
-                        self.generation, self.bucket, self.key)
+            log.warning(
+                "write fence: claimed generation %s at s3://%s/%s",
+                self.generation,
+                self.bucket,
+                self.key,
+            )
             return self.generation
         raise RuntimeError("write fence: could not claim a generation after 20 attempts")
 
     def check(self) -> None:
-        """Raise WriteFenced unless this container still holds the newest generation."""
+        """Raise WriteFencedError unless this container still holds the newest generation."""
         if not self.enabled:
             return
         if self._fenced:
-            raise WriteFenced(self.generation)
+            raise WriteFencedError(self.generation)
         now = time.monotonic()
         if now - self._checked_at < CHECK_SECONDS:
             return
         with self._lock:
             if self._fenced:
-                raise WriteFenced(self.generation)
+                raise WriteFencedError(self.generation)
             if time.monotonic() - self._checked_at < CHECK_SECONDS:
                 return
             try:
                 current, _ = self._read()
             except Exception as e:  # noqa: BLE001 - any failure: refuse the write
                 log.error("write fence: cannot read generation (%s); refusing write", e)
-                raise WriteFenced(self.generation) from e
+                raise WriteFencedError(self.generation) from e
             if current != self.generation:
                 self._fenced = True
                 log.warning(
                     "write fence: generation %s superseded by %s; refusing writes",
-                    self.generation, current,
+                    self.generation,
+                    current,
                 )
-                raise WriteFenced(self.generation)
+                raise WriteFencedError(self.generation)
             self._checked_at = time.monotonic()
 
     def status(self) -> dict:
@@ -217,7 +222,9 @@ def start_if_writer() -> None:
 if __name__ == "__main__":  # python -m writefence  (entrypoint)
     logging.basicConfig(level=logging.WARNING, format="[writefence] %(message)s")
     claimed = claim_early()
-    print(f"[entrypoint] write fence: {'claimed generation ' + str(claimed) if claimed else 'not used'}")
+    print(
+        f"[entrypoint] write fence: {'claimed generation ' + str(claimed) if claimed else 'not used'}"
+    )
 
 
 def install(session_factory) -> None:

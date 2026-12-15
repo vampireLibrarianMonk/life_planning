@@ -1111,7 +1111,30 @@ reached west after the copy). The new `freeze-west` step removes that window.
 west matches east's pre-drill copy except the 2026-12-14 sentinel link (an
 artifact of bug 2). Fail-back to east is pending the fixes above being deployed.
 
-### Next: write fence (not done)
+### Write fence: BUILT 2026-12-15 (branch `feat/write-fence`), not deployed
+
+`app/backend/writefence.py`. Each writer container claims the next generation
+in `<replica prefix>/writer-generation.json` with an S3 conditional put **before
+it restores**, then waits `WRITE_FENCE_DRAIN_SECONDS` (5 s). Every commit checks
+the generation (cached `WRITE_FENCE_CHECK_SECONDS`, 1 s) in SQLAlchemy's
+`before_commit`; a superseded container answers 503 `Retry-After: 5`. Fails
+closed if S3 is unreachable. Standbys and local mode don't use it.
+
+Evidence:
+- S3 conditional puts are enforced on the DB bucket (probe 2026-12-15).
+- 8 unit tests incl. a forced 8-way claim race; each guard mutation-checked.
+- **Real-S3 overlap test** (old writer under continuous load, new writer starts
+  mid-stream, same prefix): the first design (claim after restore) lost 16 of
+  34 writes; the final design (claim, drain, restore) lost **0 in 5 runs**,
+  with 0 double-written transaction files. With the drain removed it lost 3,
+  so the test can detect the failure.
+
+Remaining: merge, deploy (the guard asks once more, because the running image
+predates the fence), then re-run the thorough drill with Phase 2 enabled.
+Test prefixes `writer-fence-*` (147 objects, ~100 MiB) are in the east DB
+bucket under Object Lock; they expire via the 60-day noncurrent lifecycle.
+
+### Next: write fence (superseded by the entry above)
 
 Every deploy of the writer region runs two writer containers for ~1.5 min.
 Options, roughly in order of effort:

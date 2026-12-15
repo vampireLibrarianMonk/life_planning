@@ -9,8 +9,9 @@ from fastapi.staticfiles import StaticFiles
 
 import config as app_config
 import dbrole
+import writefence
 from auth import hash_password
-from database import Base, engine, ensure_columns
+from database import Base, SessionLocal, engine, ensure_columns
 from models import User
 from routes import (
     archive,
@@ -37,8 +38,12 @@ from routes import (
 # creation and migration; the primary already did them and the follower brings
 # the result across.
 if not dbrole.is_standby():
+    # Claim the writer generation BEFORE any write (schema, migration, seed), so
+    # an older container still running refuses its next commit from here on.
+    writefence.start_if_writer()
     Base.metadata.create_all(bind=engine)
     ensure_columns()  # additive SQLite migration for new User columns
+writefence.install(SessionLocal)
 
 # In AWS (public) mode, do not expose the interactive API explorer / schema.
 # Keep them in local dev for convenience.
@@ -46,6 +51,18 @@ _docs_kwargs = (
     {"docs_url": None, "redoc_url": None, "openapi_url": None} if app_config.IS_AWS else {}
 )
 app = FastAPI(title="Life Plan Tracker", version="0.1.0", **_docs_kwargs)
+
+
+@app.exception_handler(writefence.WriteFenced)
+async def _write_fenced(_request, _exc):
+    # A newer container has taken over as the writer. Nothing was committed;
+    # the client can retry and will reach the new container.
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "This server is being replaced. Please retry in a few seconds."},
+        headers={"Retry-After": "5"},
+    )
+
 
 # CORS: in AWS mode, restrict to the app's own origin (the SPA is served
 # same-origin by this app, so no cross-origin access is needed). Locally,

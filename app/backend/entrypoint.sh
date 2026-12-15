@@ -64,6 +64,16 @@ restore_once() {
 
 echo "[entrypoint] role=$ROLE replica bucket=$DB_REPLICA_BUCKET path=${LITESTREAM_REPLICA_PATH:-life_plan.db}"
 
+# Write fence, writers only: claim the next writer generation BEFORE restoring.
+# Any older writer container still running refuses its next commit (it checks
+# every WRITE_FENCE_CHECK_SECONDS), and its last accepted commits reach the
+# replica within Litestream's 1 s sync. Wait for that, then restore, so the
+# snapshot includes everything the old container acknowledged.
+if [ "$ROLE" = "primary" ]; then
+  python -m writefence || { echo "[entrypoint] FATAL: could not claim the write fence"; exit 76; }
+  sleep "${WRITE_FENCE_DRAIN_SECONDS:-5}"
+fi
+
 # Promoted standby, first boot: its private replica prefix is still empty, so a
 # normal restore would find nothing and boot with NO data. Seed the database
 # from the replica the standby was following (DB_SEED_REPLICA_URL, set by

@@ -1111,6 +1111,27 @@ reached west after the copy). The new `freeze-west` step removes that window.
 west matches east's pre-drill copy except the 2026-12-14 sentinel link (an
 artifact of bug 2). Fail-back to east is pending the fixes above being deployed.
 
+**Fail-back completed 2026-12-15 01:57 to 02:14 UTC** (PR #27 tooling, first
+real use): `freeze-west` -> `reconcile-to-east` -> verify -> `release-east` ->
+`demote-west`. Read-only window from freeze to release: about 12 minutes.
+- East is the writer on `life_plan.db-reconciled-20261215-020045`; west is a
+  standby following it (applied txid 0xd0 = east's newest). All 12 health-check
+  observations pass; the site held on east across 6 checks.
+- Before release, east's new prefix matched west's frozen data table for table.
+- Cleanup: deleted the 2026-12-14 sentinel (it had come back on Robert's profile
+  via bug 2), the 159 drill contacts and the drill photo of the throwaway
+  profile. Its profile row was never on west, so `drill.py teardown` could not
+  run; the leftovers were removed one by one through the new delete endpoints.
+  One soft-deleted `profile_media` row for profile 2 remains (deleted, hidden).
+- Robert's data is unchanged from before any drill: 689 entries; 41 media rows
+  (17 live, 24 deleted earlier); contacts 2, 4, 5.
+- Found during reconcile: the drill's second photo upload reused media id 42
+  and was overwritten by an east write at 00:38:41 (one of the 3 writes east
+  took while flapping, bug 1). Not reachable now that the health check is fixed.
+- Two unlinked contacts predate the drills and are left alone: id 1 "Prod live
+  test" (2026-11-09) and id 3 "Terrie Flanigan" (2026-11-10, a duplicate of the
+  linked id 4). Decide whether to delete them.
+
 ### Next: write fence (not done)
 
 Every deploy of the writer region runs two writer containers for ~1.5 min.

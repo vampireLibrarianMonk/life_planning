@@ -45,7 +45,11 @@ file.
 1. **`fix/drill-unique-photo`**: drill photo is unique per upload, plus the drill
    results. (#29, the write fence, is merged and deployed.)
 2. Old, unmerged, untouched: `docs/lesson-visibility-backlog`, `docs/s3-uploads-cors`.
-3. 25 merged branches still exist on the remote; the user hasn't asked to delete them.
+3. Remote branches cleaned up 2026-12-16: 30 deleted (tips in
+   `~/lp_deleted_branches_20261216.txt`; restore with
+   `git push origin <sha>:refs/heads/<name>`). Only
+   `docs/lesson-visibility-backlog` remains, until this docs PR merges (its text
+   is now backlog item #10).
 
 ## Next steps
 
@@ -95,7 +99,8 @@ the backlog list below.
 - **2026-12-18:** KMS keys `alias/house` (`0f84aa1d…`) and `test-key`
   (`3e57a7fc…`) are permanently deleted. Cancel with
   `aws kms cancel-key-deletion --key-id <id> --region us-east-1` before then.
-  The house CloudTrail trail's logs written before 2026-12-11 become unreadable.
+  The house CloudTrail logs from 2026-01-18 to about 2026-12-11 are already
+  unreadable (key is pending deletion); 12-18 makes it permanent. See the backlog.
 - `writer-fence-*` test prefixes (~100 MiB) in the east DB bucket expire via
   the 60-day noncurrent lifecycle (Object Lock blocks deleting them now).
 - Old drill prefixes in the DB buckets (`life_plan.db-west`, earlier
@@ -103,11 +108,10 @@ the backlog list below.
 
 ## Backlog items not started
 
-- CloudTrail: create a Life Plan trail, verify, then delete the house trail and
-  its bucket (plan in the backlog).
-- Thorough-test items not covered by the drill harness: harder region loss,
-  email/SES during failover, sessions/password changes across regions,
-  front-end banner behavior.
+- Decide on the old CloudTrail logs before 2026-12-18 10:20 EST, then migrate
+  the trail, then run drills A to D (east loss, sessions, email, front end).
+  All planned in the backlog under "Failure drills not yet run" and "Account
+  audit trail".
 - SMS Center (Pass 6), blocked on A2P 10DLC registration.
 
 ## Local files (outside the repo)

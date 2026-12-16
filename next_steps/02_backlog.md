@@ -1132,7 +1132,7 @@ real use): `freeze-west` -> `reconcile-to-east` -> verify -> `release-east` ->
   test" (2026-11-09) and id 3 "Terrie Flanigan" (2026-11-10, a duplicate of the
   linked id 4). **Decision (2026-12-15): keep both.** Do not delete them.
 
-### Write fence: BUILT 2026-12-15 (branch `feat/write-fence`), not deployed
+### Write fence: DEPLOYED 2026-12-15 (PR #29, image `20261215-125902`)
 
 `app/backend/writefence.py`. Each writer container claims the next generation
 in `<replica prefix>/writer-generation.json` with an S3 conditional put **before
@@ -1154,6 +1154,40 @@ Remaining: merge, deploy (the guard asks once more, because the running image
 predates the fence), then re-run the thorough drill with Phase 2 enabled.
 Test prefixes `writer-fence-*` (147 objects, ~100 MiB) are in the east DB
 bucket under Object Lock; they expire via the 60-day noncurrent lifecycle.
+
+### Thorough drill 2026-12-15 evening (UTC 01:06 to 02:05 Dec 16): PASS
+
+Throwaway profile id 2, writer every 2 s through the public site, two full
+cycles on the fenced image. **1220 attempts, 638 acknowledged, 0 lost, 0 errors
+other than expected read-only 503s.** All 4 photos open (2 uploaded on east, 2
+on west, all served from east after fail-back).
+
+| Step | Measured |
+|---|---|
+| hold-east + promote-west, cycle 1 | read-only 01:07:49 to 01:11:53 (4 min) |
+| **Phase 2: restart of promoted west under load** | **25 refused writes (503), 01:20:46 to 01:21:58 (72 s), 0 lost** |
+| freeze-west to release-east, cycle 1 | read-only 01:26:45 to 01:35:44 (9 min) |
+| hold-east + promote-west, cycle 2 | read-only 01:43:33 to 01:48:21 (4 min 48 s) |
+| freeze-west to release-east, cycle 2 | read-only 01:52:28 to 02:01:12 (8 min 44 s) |
+
+**Fence evidence in west's log (Phase 2):** `claimed generation 2` at 01:20:44,
+the old container `generation 1 superseded by 2; refusing writes` at 01:20:46
+(2 s later), new container restored and `adopted generation 2` at 01:21:00.
+This is the exact scenario that lost 20 writes on 2026-12-15 00:30.
+
+`reconcile-to-east` never aborted. Each fail-back moved east to a new prefix
+(`...-20261216-012801`, then `...-20261216-015350`) and the next cycle worked.
+Teardown removed the profile and 4 uploads. Robert's data after: 689 entries,
+41 media rows (17 live), contacts 1 to 5, 9 users: unchanged.
+
+**Harness bug found and fixed (`fix/drill-unique-photo`):** the drill photo was
+the same 68 bytes every time, and the gallery de-duplicates by content hash. In
+cycle 1 the "west" upload was answered with the existing id 43 and stored
+nothing, so `media-verify` passed without testing a west upload. Photos are now
+unique per upload; cycle 2 proved a photo uploaded on west reaches east (id 45).
+
+Not covered: loss of a whole region (the drill uses a held, healthy east),
+sessions and password changes across regions, SES during failover.
 
 ### Next: write fence (superseded by the entry above)
 

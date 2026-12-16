@@ -108,8 +108,10 @@ the backlog list below.
 
 ## Backlog items not started
 
-- Decide on the old CloudTrail logs before 2026-12-18 10:20 EST, then migrate
-  the trail, then run drills A to D (east loss, sessions, email, front end).
+- Decide on the old CloudTrail logs before 2026-12-18 10:20 EST. The NEW trail
+  `life-planning-audit` is live and verified (2026-12-16); still to do: validate
+  its digest files, then delete the old trail (after the decision). Then run
+  drills A to D (east loss, sessions, email, front end).
   All planned in the backlog under "Failure drills not yet run" and "Account
   audit trail".
 - SMS Center (Pass 6), blocked on A2P 10DLC registration.

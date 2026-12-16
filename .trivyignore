@@ -3,10 +3,10 @@
 # genuinely-unfixable-or-not-exploitable items belong here; everything else
 # must be fixed, not suppressed.
 
-# --- Litestream bundled-binary findings (v0.5.20, latest release) ----------
+# --- Litestream bundled-binary findings (v0.5.21, latest release) ----------
 # This CVE lives in the Go code INSIDE the third-party Litestream binary, not
-# in our application. Litestream v0.5.20 (2026-12-08) is the newest release and
-# still bundles go-jose v4.1.4; the fix is go-jose 4.1.6 and no upstream
+# in our application. Litestream v0.5.21 (2026-12-15) is the newest release and
+# still bundles go-jose v4.1.4 (re-checked 2026-12-16); the fix is go-jose 4.1.6 and no upstream
 # release carries it yet. Building Litestream from source with a patched
 # dependency is the only "fix" and is disproportionate for this app.
 # EXPOSURE: go-jose (CVE-2026-116587, DoS via crafted RSA JWKs) parses only
@@ -18,7 +18,8 @@
 CVE-2026-116587
 
 # History: v0.5.20 cleared CVE-2026-97054 (Go stdlib), CVE-2026-78661 (x/net)
-# and CVE-2026-116591 (klauspost/compress); their entries were removed.
+# and CVE-2026-116591 (klauspost/compress); v0.5.21 cleared CVE-2026-97044 and
+# CVE-2026-97047 (x/net 0.64.0). Their entries were removed.
 
 # --- Starlette CVEs whose ONLY fix is Starlette 1.x ---
 # FastAPI (even latest 0.120.x) pins `starlette<0.50.0`, so we cannot adopt the

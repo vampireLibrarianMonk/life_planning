@@ -5,6 +5,16 @@ version remains the first line of [`VERSION`](VERSION).
 
 ## [Unreleased]
 
+### Security (2026-12-16)
+
+- Litestream 0.5.20 -> 0.5.21. The image scan flagged `golang.org/x/net` 0.62.0
+  (CVE-2026-97044, CVE-2026-97047, both HIGH) in the bundled binary; 0.5.21
+  ships x/net 0.64.0. The go-jose CVE-2026-116587 entry stays in `.trivyignore`
+  because 0.5.21 still bundles go-jose 4.1.4. Checked on the real east replica:
+  standby follow with the ambient region set to us-west-2, a cross-region seed
+  restore (`?region=us-east-1`), and a writer replicating three writes that
+  restore with `integrity-check full`. Not yet deployed.
+
 ### Changed (2026-12-12/13)
 
 - **us-west-2 is now a read-only standby** (PR #25). It follows east's replica

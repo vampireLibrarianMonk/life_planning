@@ -199,10 +199,23 @@ def cmd_verify(a, st, sp):
 def cmd_media(a, st, sp):
     pid = st.get("profile_id") or sys.exit("run setup first")
     c = connect()
-    # A 1x1 PNG: tiny, valid, needs no image library.
-    png = bytes.fromhex(
-        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-        "1f15c4890000000d49444154789c6360000000000200015e2e0b0a0000000049454e44ae426082"
+    # A 1x1 PNG with a RANDOM pixel colour. The gallery de-duplicates by content
+    # hash, so identical bytes are answered with the EXISTING media id and
+    # nothing is stored (the 2026-12-15 evening drill's "west photo" was never
+    # stored for that reason). Each upload must be unique.
+    import struct
+    import zlib
+
+    def _chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    rgb = os.urandom(3)
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + _chunk(b"IDAT", zlib.compress(b"\x00" + rgb))
+        + _chunk(b"IEND", b"")
     )
     boundary = uuid.uuid4().hex
     marker = f"drill-photo-{uuid.uuid4().hex[:8]}.png"

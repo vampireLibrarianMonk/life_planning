@@ -28,42 +28,31 @@ file.
 | | us-east-1 | us-west-2 |
 |---|---|---|
 | Role | **primary (writer)** | **standby** (read-only follower of east) |
-| Image | `sha256:128319e3f8e2…` (`20261214-234623`) | same |
-| Replica path | `life_plan.db-reconciled-20261215-020045` in east DB bucket | follows that same path in the **east** bucket |
+| Image | `sha256:c547da25c44c…` (`20261215-125902`) | same |
+| Replica path | `life_plan.db-reconciled-20261216-015350` in east DB bucket | follows that same path in the **east** bucket |
 | Health check | `5a717b94…` → `cdpa6wyfze.us-east-1.awsapprunner.com` 6/6 ok | `64f4dbe8…` → `kwc6vqrvy9.us-west-2.awsapprunner.com` 6/6 ok |
 
 - Site `https://life-planning.my-deployment.com` answers from east.
-- The **write fence is NOT deployed** (running image predates it).
+- The **write fence IS deployed** (image `20261215-125902`, `sha256:c547da25c44c…`). East is on fence generation 2 after the drill.
 - Robert's data verified unchanged from before any drill: 689 entries, 41 media
   rows (17 live / 24 soft-deleted), contacts 2, 4, 5.
 - `./deploy/failover_control.sh status` prints all of the above.
 
 ## Open PRs (user action)
 
-(Merged since writing: #28.)
+(Merged since writing: #28, #29.)
 
-1. **#29 `feat/write-fence`**: the real fix for writes lost when two writer
-   containers overlap during a restart/deploy. Built and tested, **not merged**.
-   Details in the backlog ("Write fence: BUILT 2026-12-15").
-2. **#28 `docs/failback-2026-12-15`**: merged 2026-12-15 07:5x (`9b5e65a`).
-3. Old, unmerged, untouched: `docs/lesson-visibility-backlog`, `docs/s3-uploads-cors`.
-4. 25 merged branches still exist on the remote; the user hasn't asked to delete them.
+1. **`fix/drill-unique-photo`**: drill photo is unique per upload, plus the drill
+   results. (#29, the write fence, is merged and deployed.)
+2. Old, unmerged, untouched: `docs/lesson-visibility-backlog`, `docs/s3-uploads-cors`.
+3. 25 merged branches still exist on the remote; the user hasn't asked to delete them.
 
-## Next steps, in order
+## Next steps
 
-1. User merges #29 (CI was running at 07:54; a backlog conflict with #28 was resolved by merging master into the branch).
-2. **Deploy at a quiet time** with `./deploy/build_push.sh`. The first deploy of
-   the fence still has the old overlap risk, so `writer_deploy_guard` will ask
-   to type `WRITER-DEPLOY`. Later deploys are protected (the guard checks
-   `/api/health` → `write_fence.enabled`).
-3. Verify after deploy: both regions on the new digest; east `/api/health`
-   shows `write_fence: {enabled: true, generation: N}`; west standby shows
-   `enabled: false`; east log has `write fence: claimed generation N`.
-4. **Re-run the thorough drill** per `deploy/drill/RUNBOOK.md`, **with Phase 2**
-   (in-place restart of the promoted west under load — the direct fence test),
-   on a throwaway profile via `deploy/drill/drill.py`. Then teardown and record
-   results in the backlog. Read-only windows: ~1–2 min per switch, ~10–15 min
-   for fail-back (freeze-west → release-east).
+The write fence is merged and deployed, and the thorough drill passed (see the
+backlog, "Thorough drill 2026-12-15 evening"). Open: PR `fix/drill-unique-photo`
+(harness fix plus drill results). Nothing else is blocking. Remaining work is
+the backlog list below.
 
 ## How the failover works now
 

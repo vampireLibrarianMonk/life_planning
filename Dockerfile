@@ -48,13 +48,15 @@ RUN apt-get update \
 # Trivy CVE-2026-97054 (HTTP/1 MaxBytesReader); v0.5.18 is built with a patched Go.
 # Upgraded to v0.5.20 (2026-12-11) — v0.5.18 bundled klauspost/compress v1.18.7
 # (CVE-2026-116591, HIGH, zstd DoS) and x/net v0.60.0 (CVE-2026-78661); v0.5.20
-# ships the fixed versions. Only the go-jose finding remains (see .trivyignore).
-# SHA256 is for the official v0.5.20 linux-x86_64 release artifact and matches
-# the upstream checksums.txt.
+# ships the fixed versions.
+# Upgraded to v0.5.21 (2026-12-16) — x/net 0.64.0 clears CVE-2026-97044 and
+# CVE-2026-97047; go-jose 4.1.4 is still bundled (see .trivyignore).
+# SHA256 is for the official v0.5.21 linux-x86_64 release artifact (GitHub's
+# published digest; also matches the downloaded file).
 # pipefail so a failed download/checksum aborts the piped sha256sum -c.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ARG LITESTREAM_VERSION=0.5.20
-ARG LITESTREAM_SHA256=4e1688865b0b3e064de9ca3c6b4145389c4835b05c416e584f034b9c3bf424f6
+ARG LITESTREAM_VERSION=0.5.21
+ARG LITESTREAM_SHA256=c6bf22d41d4d33a1b7bdcab72babba74f412d20b3404ac4079dd32902c914cb6
 RUN set -eux; \
     curl -fsSL -o /tmp/litestream.tar.gz \
       "https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-x86_64.tar.gz"; \

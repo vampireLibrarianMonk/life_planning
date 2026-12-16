@@ -55,8 +55,10 @@ Do these in order before starting new work.
   silently drop the primary's writes. Fix designed and tested (Option C,
   continuous follow); not built. See "us-west-2 standby" near the end.
 - **Next feature:** SMS Center (Pass 6), blocked on A2P 10DLC registration.
-- **Ops:** CloudTrail migration to a Life Plan trail, then deletion of the
-  house trail (plan near the end of this file).
+- **Ops (decision due 2026-12-18 10:20 EST):** keep or drop the old CloudTrail
+  logs, then the CloudTrail migration, then four failure drills (east loss,
+  sessions, email, front end). See "Failure drills not yet run" and
+  "Account audit trail" near the end of this file.
 - **#1 Manager's Dashboard:** specced, not built.
 - **#3 Lineage bounty track:** waiting on your decision.
 - **#4 Automated cross-region failover:** design only; "don't build" stands.
@@ -70,9 +72,8 @@ Do these in order before starting new work.
 - Rule: consider CloudFront plus a single global WAF only if WAF stays above
   $35/month.
 
-> **Note on numbering:** a separate parked item, "Lesson-plan visibility rework
-> (child + LLM eval)", lives on branch `docs/lesson-visibility-backlog` (not yet
-> merged) and is also labelled #5 there. Reconcile the numbers when it lands.
+> **Note:** the parked "Lesson-plan visibility rework (child + LLM eval)" is
+> item #10 below (moved from the old branch `docs/lesson-visibility-backlog`).
 
 ---
 
@@ -981,7 +982,7 @@ exception before restoring those managed rules from global `COUNT` to `BLOCK`.
 
 ---
 
-## Account audit trail: migrate to a Life Plan trail, then delete the house trail (not started)
+## Account audit trail: migrate to a Life Plan trail, then delete the house trail (not started; OWNER DECISION on old logs due 2026-12-18)
 
 **Why:** the only CloudTrail trail in the account is `house-planner-management`
 (home region us-east-1). It logs management events for the whole account,
@@ -1000,6 +1001,38 @@ then delete the old one.
   S3 Storage Lens or the `BucketSizeBytes` CloudWatch metric instead.
 - KMS key `alias/house` (`0f84aa1d-fbcc-403a-82a2-9d0de1e57f10`). Its key
   policy grants CloudTrail encrypt and describe permissions. Nothing else uses it.
+
+### Findings 2026-12-16 (read-only checks; they supersede the 2026-12-02 notes above)
+
+- Trail `house-planner-management`: multi-region on, log-file validation on,
+  logging, no delivery errors (last delivery 2026-12-16 17:38 EST, last digest
+  16:55). Its `KmsKeyId` is now empty.
+- Log bucket `aws-cloudtrail-logs-809784555426-150e9705`: default encryption
+  AES256, no versioning, no Object Lock, no lifecycle rule, about 574 MiB in
+  about 324,000 objects. Earliest object 2026-01-18.
+- **The old logs are already unreadable.** Objects written from 2026-01-18 to
+  about 2026-12-11 are encrypted with `alias/house` (`0f84aa1d`). That key is
+  `PendingDeletion`, and a `get-object` on a 2026-06-01 log failed today with
+  `KMSInvalidStateException`. A key pending deletion can't decrypt; the deletion
+  on 2026-12-18 10:21 EST only makes it permanent. Logs written from 2026-12-12
+  on use AES256 and are readable. (I sampled only the first object of each day
+  from 12-09 to 12-12, so the exact switch time isn't pinned down.) The
+  carry-over log said they "become unreadable" on 12-18; that was wrong.
+- Step 3.4 below was already done on 2026-12-11, together with `test-key`
+  (`3e57a7fc`, deletion 12-18 10:20 EST).
+
+**Owner decision before 2026-12-18 10:20 EST: keep the January to December logs or not?**
+- *Let them go (default).* Nothing to do. The audit record from 2026-01-18 to
+  about 2026-12-11 is lost. The CloudTrail Event History console still shows
+  the last 90 days of management events. Most of the old activity was the
+  deleted housing, messenger and confluence projects.
+- *Keep them.* Run `aws kms cancel-key-deletion` on `0f84aa1d` (the key returns
+  `Disabled`), then `enable-key`, copy the logs into the new bucket re-encrypted
+  (`aws s3 sync` with `--sse aws:kms`; about 324,000 objects, a long but cheap
+  job), then schedule deletion again. First check that `house-user` can
+  `kms:Decrypt` under the key policy. Cost: about $1 for the extra key month
+  plus a few cents of S3. `test-key` is not used by any trail.
+- Whichever you pick, do it before 10:20 EST on 12-18. Key deletion can't be undone.
 
 ### Step 1: create the Life Plan trail
 1. Create the log bucket `life-planning-cloudtrail-<suffix>` in us-east-1 with:
@@ -1032,12 +1065,12 @@ then delete the old one.
    into the new bucket under an `archive/house-planner/` prefix first. The
    default is not to keep them: the 90-day CloudTrail Event History still
    covers recent activity.
-3. Empty the bucket (check versioning and Object Lock first; delete all object
-   versions if versioning is on), then delete
-   `aws-cloudtrail-logs-809784555426-150e9705`.
-4. Run `schedule-key-deletion` on `alias/house` with a 7-day pending window.
-   That window lets you cancel if something unexpected still depends on it.
-   Delete the alias.
+3. Empty the bucket, then delete `aws-cloudtrail-logs-809784555426-150e9705`.
+   Versioning and Object Lock are both off (checked 2026-12-16), so a lifecycle
+   rule that expires everything after 1 day empties about 324,000 objects with
+   no delete loop; delete the bucket once it reports zero objects.
+4. `alias/house` is already scheduled for deletion (2026-12-18); delete the
+   alias once the key is gone.
 5. Run a final check with `list-trails`: exactly one trail,
    `life-planning-audit`, logging.
 
@@ -1056,6 +1089,177 @@ longer exists); the DynamoDB tables; 8 houseplanner buckets; the
 `housing-planner.com` zone. The houseplanner and icd-writer secrets are
 scheduled for deletion on 2026-12-09 and backed up to
 `~/Downloads/aws-secrets-backup-20261202/`.
+
+---
+
+## Failure drills not yet run, and the CloudTrail migration (planned 2026-12-16)
+
+**Why now:** nobody is using the app yet, so a failed drill costs nothing but
+time. Every drill so far (2026-12-14 and 2026-12-15) used `hold-east`, which
+keeps east's containers healthy and only forces the health check to fail. That
+proves the role switch and the fence. It does not prove what happens when a
+region actually goes away, or that email, sessions and the front end behave.
+
+The 2026-12-16 checks below were all read-only against production. Items marked
+**(code reading)** come from reading the source and are not reproduced yet.
+
+### Order of work
+
+1. **By 2026-12-18 10:20 EST:** decide whether to keep the old CloudTrail logs
+   (see the audit-trail section; deletion of the key can't be undone).
+2. **CloudTrail migration.** Do it before the drills so the drills' IAM and
+   App Runner changes land in a Life Plan trail, and so the old trail can go.
+3. **Drills A to D below**, in that order. A is the one most likely to find a
+   real bug.
+4. Fixes found by the drills, each through its own PR.
+
+### Drill A: real loss of east (highest risk)
+
+**What is already true (verified 2026-12-16):**
+- East's DB bucket has an S3 replication rule `db-east-to-west` into the west DB
+  bucket. It covers all objects, uses the multi-region KMS key on both sides,
+  and has **no replication-time control**, so S3 gives no time guarantee.
+- West's replicated copy of east's current replica
+  (`life_plan.db-reconciled-20261216-015350`) restored with
+  `integrity-check full` and matched east's table row counts (30 tables).
+  The instance role can read and write the west bucket.
+- The failover DNS records are `PRIMARY primary-east` and `SECONDARY
+  secondary-west`, each tied to its own region's health check.
+
+**Gaps (code reading, not yet reproduced):**
+- `promote-west` seeds west from **east's bucket**
+  (`DB_SEED_REPLICA_URL=s3://<east bucket>/...?region=us-east-1`). If east's
+  region is the problem, that read fails and west can't be promoted. The
+  replicated copy in the west bucket is the recovery path, but no command uses it.
+- **Split brain on east's return.** `hold-east` keeps east from coming back by
+  setting `DB_ROLE=standby` and forcing the health check to fail. In a real
+  outage you can't change east's environment. When east returns it starts as a
+  primary (`DB_ROLE` unset), restores its own stale prefix, claims a fence
+  generation on that prefix, and reports healthy. Route 53 would then send
+  traffic back to east while west holds newer writes. The fence doesn't help:
+  west writes to its own prefix, so the two never meet. Predicted from the code;
+  the drill must confirm it.
+- Replication lag is the data-loss window in a real east loss. It hasn't been
+  measured.
+
+**Drill plan** (throwaway profile and writer from `deploy/drill/`):
+1. Measure replication lag: write on east, time until the new `.ltx` object
+   appears in the west bucket. Repeat 10 times; record median and worst.
+2. **Simulate east loss with `aws apprunner pause-service` on east**, not
+   `hold-east`. That stops the containers the way an outage would and leaves the
+   health check to fail on its own. Time how long Route 53 takes to move
+   traffic (health check 30 s x 3 failures, plus DNS TTL) and record the RTO.
+3. Promote west from the **west-bucket copy**. This needs a new option on
+   `promote-west` (for example `--seed-from-west-copy`) that sets
+   `DB_SEED_REPLICA_URL` to the west bucket. Write through the site; confirm
+   writes land and no acknowledged write after the last replicated object is
+   claimed as lost, and count what was lost.
+4. `resume-service` on east **without holding it**, and watch where Route 53
+   sends traffic. If it goes back to east, that confirms the split brain.
+5. Fix, then re-run step 4. The likely fix is a marker: `promote-west` writes
+   `promoted-writer.json` to the west bucket, and east's entrypoint reads it at
+   boot and refuses to be primary when it names a newer writer. East can read
+   the west bucket. Decide on purpose what east does when it can't read the
+   marker: failing closed (stay standby) is safe for data but would keep a
+   healthy east down after an unrelated west outage.
+6. Fail back with the existing `freeze-west`, `reconcile-to-east`,
+   `release-east`, `demote-west`, and verify with `drill.py verify`.
+
+**Pass:** RTO recorded; loss bounded by measured replication lag; east returning
+cannot take traffic from a promoted west; fail-back verifies with 0 lost.
+
+### Drill B: sessions and password changes across regions
+
+**Verified 2026-12-16:** the JWT secret and the admin secret hold the same value
+in both regions (compared by hash, never printed). Login writes nothing to the
+database; it only issues a cookie, which is why the standby allows it. Tokens
+carry `tv` (the user's `token_version`); a password change or logout bumps it in
+the database.
+
+**Questions to answer (code reading for the first three):**
+1. A session issued on east: does it still work on a promoted west? Only if west
+   has the same `token_version`. Test with a session held across `promote-west`.
+2. Password changed on east, then failover: the standby follows with a 15 s poll
+   plus Litestream's sync. For that window west may still accept the old
+   password. Measure it.
+3. **Logout on the standby** clears the cookie but skips revocation (the code says
+   so). A token logged out on west stays valid after fail-back. Decide whether
+   that matters and say so in the docs.
+4. Password changed on the promoted west, then fail-back: does east have it?
+   (`reconcile-to-east` copies the database, so it should; verify.)
+5. Does a container restart reset the admin password from `ADMIN_SECRET_ARN`
+   after the password was changed in the app? Not yet read; check `seed_admin`.
+
+**Pass:** every answer written down with the measured window, and any surprising
+one fixed or documented.
+
+### Drill C: email (SES) during failover
+
+**Verified 2026-12-16:**
+- Both regions: SES production access, 50,000/day quota, the domain identity
+  `life-planning.my-deployment.com` verified, config set `life-planning`, and
+  `NOTIFY_EMAIL_BACKEND=ses` with `SES_CONFIG_SET=life-planning` in both services.
+- The **event destination exists only in us-east-1** (`sns-email-events`: bounce,
+  complaint, delivery, send, to the SNS topic `life-planning-email-events`). West
+  has none. The instance role may send from both regions.
+- The SNS subscription posts to `https://life-planning.my-deployment.com/api/email/events`
+  with 3 retries at 20 s, no dead-letter queue. The standby refuses any POST
+  other than login and logout, so an event that arrives while west is serving
+  gets a 503 and, after the retries, is dropped.
+
+**Consequences (code reading):**
+- Mail sent from a **promoted west** goes through SES in us-west-2, which has no
+  event destination. Its delivery, bounce and complaint events never arrive, the
+  messages stay "submitted", and bounced or complained addresses are never
+  suppressed in the app's own list.
+- Events for mail sent from east are lost while west is the live site for more
+  than about a minute.
+- **Duplicate-send risk with the write fence.** `send_draft` adds the message row,
+  calls SES, and commits once at the end of the loop. If the commit is refused
+  (fenced container, or the standby), the mail has already gone to SES but the
+  row, including the idempotency key, is rolled back. A retry sends again.
+  Reproduce it before fixing it.
+
+**Drill plan:** use only `pmflani@gmail.com`, which is a verified identity that
+belongs to the owner, as the single recipient of a throwaway profile's contact.
+1. Send on east; confirm the event updates the message to "delivered".
+2. Send on a promoted west; confirm the mail arrives and record that no event
+   comes back.
+3. Restart the writer under a continuous send loop; count mails received against
+   rows committed.
+4. Decide fixes: add an event destination to a west SNS topic (or one global
+   topic) and make the events endpoint safe on a standby; commit the message row
+   before the SES call, or send only after commit.
+
+**Pass:** mails received equals rows recorded in every case; events arrive from
+whichever region sent the mail.
+
+### Drill D: front end during a switch
+
+**Verified 2026-12-16:** `RegionFailoverBanner.jsx` polls `/api/health` every 15 s
+and shows an overlay after 2 failed polls. In a read-only window `/api/health`
+still answers 200, so the banner has nothing to react to. A `grep` of the front
+end finds **no handling of 503 or `Retry-After`**. A user who saves something in
+a read-only window or during a fenced restart sees whatever the generic error
+path shows.
+
+**Drill plan:** with the Playwright specs in `app/frontend/tests/`, run a scripted
+save (add a contact, add a note) during `hold-east`/`promote-west` and during a
+writer restart. Record what the user sees. Likely fix: a small shared handler
+that turns a 503 into "The site is switching servers. Retrying in N seconds"
+and retries once after `Retry-After`.
+
+**Pass:** no silent data loss on screen: a save either succeeds or the user is
+told to retry, and unsaved text stays in the form.
+
+### Smaller items for the same drills
+
+- Uploads during a switch: east to west replication of the uploads bucket is
+  one-way and has a lag. Measure how long a photo uploaded on east takes to be
+  readable from west, and confirm an in-progress multipart upload fails cleanly.
+- Add `drill.py` commands for the new tests (session check, email count) so the
+  results are scripted, not by hand.
+- Keep `RUNBOOK.md` in step: add the east-loss steps once Drill A has run.
 
 ---
 
@@ -1399,3 +1603,92 @@ malformed file. This is the split-brain risk already noted in
 **Related:** the Litestream `l0 retention enforcement failed` errors are
 expected. The instance role intentionally has no `s3:DeleteObject` on the DB
 buckets (Object Lock protection). They add CloudWatch log volume, though.
+
+---
+
+## 10. Lesson-plan visibility — rework toward child + LLM evaluation (NEEDS OWNER DECISION)
+
+**Status:** parked for owner reflection (raised 2026-11-04). **Not** an open task
+yet — the current behaviour is an intentional, documented decision and must not
+be changed until the target model below is settled.
+
+### Current behaviour (as shipped)
+Lesson plans and their responses are **family-visible**, including to
+`readonly` (grandparent) accounts:
+
+| Route | Method | Guard today | Who can reach it |
+|-------|--------|-------------|------------------|
+| `/api/profiles/{id}/lessons/` | GET (list) | `get_current_user` | admin, child, **readonly** |
+| `/api/profiles/{id}/lessons/{lid}` | GET (one) | `get_current_user` | admin, child, **readonly** |
+| `/api/profiles/{id}/lessons/` | POST (create) | `require_admin` | admin only |
+| `.../lessons/{lid}` | PATCH / DELETE | `require_admin` | admin only |
+| `.../lessons/{lid}/responses` | POST | `require_admin_or_child` | admin, child |
+| `.../lessons/{lid}/responses/{rid}` | DELETE | `require_admin` | admin only |
+
+So a readonly user can currently read the full **transcript**, the admin
+**notes**, and every **response** (`rebrief` / `expansion` / `teachback`).
+
+This was confirmed as **intentional** in `next_steps/01_user_provisioning.md`
+("Decisions locked"): *"Lesson responses stay parent-visible (NOT diary-private).
+They will later be prompt-private and drive an independent LLM evaluation, so the
+parent-visible model is intentional — do not apply the journal author model to
+them."* `deploy/SECURITY_REVIEW.md` R6 records the same (Low risk, accepted).
+A read-only leak probe (2026-11-04) re-confirmed readonly can read lessons; this
+item is the owner follow-up to decide the end state.
+
+### Target model the owner is pondering
+> The lesson plan itself becomes a loop **between the child and the evaluation
+> LLM only**; the **passing score** is what's shared **between admin and child**.
+
+Interpreted as a visibility matrix to be confirmed:
+
+| Artifact | child (owns profile) | admin (parent) | readonly (grandparent) | LLM evaluator |
+|----------|:---:|:---:|:---:|:---:|
+| Lesson transcript / prompt | yes | ? (see Q2) | no | yes |
+| Child's response (rebrief/expansion/teachback) | yes | ? (see Q2) | no | yes |
+| **Pass/score result** | yes | yes | ? (see Q3) | yes (produces it) |
+
+### Open questions for the owner (the "ponder" list)
+1. **Admin vs transcript:** does "between the child and the LLM only" exclude the
+   **parent/admin** too? Today admin *authors* lessons (`require_admin` create),
+   so a child-only transcript model conflicts with who writes them. Options:
+   (a) admin still authors + sees transcripts, child+LLM own the *responses*;
+   (b) a new "assigned, then sealed" flow where admin sets it up but can't read
+   the child's answers — only the score.
+2. **Granularity:** is it the **transcript**, the **responses**, or **both** that
+   go child+LLM-only? The sentence reads as the whole lesson loop.
+3. **Readonly:** should grandparents see the **pass/score** (encouragement) or
+   nothing at all?
+4. **"Passing score":** there is **no score/grade field today** — `LessonResponse`
+   has only `response_type` + `content`. A score model must be designed: numeric
+   vs pass/fail, who/what sets it (the LLM), whether it's immutable once set,
+   and whether a child can resubmit.
+5. **LLM identity/authorization:** the "evaluation LLM" is a new principal. Decide
+   whether it's a server-side job (service key, no user) or a distinct role, and
+   how prompts/responses reach it **without** widening human visibility.
+6. **Child-diary precedent:** the discernment journal is already child-private via
+   `require_private_profile_access` (readonly 403s). If lessons become
+   child-private, reuse that guard pattern rather than inventing a new one — but
+   note the explicit prior decision **not** to apply the journal model here, so
+   this is a reversal that should be made deliberately.
+
+### Rough implementation sketch (for when it's greenlit — do NOT build yet)
+- **Backend:** tighten the two lesson GET routes from `get_current_user` to a
+  guard that excludes readonly (and possibly admin per Q1), mirroring
+  `require_private_profile_access`. Add a `score`/`passed` column (+ `evaluated_at`,
+  `evaluator`) to `LessonResponse` or a new `LessonEvaluation` table. Add an
+  LLM-evaluation entry point (internal, service-authenticated). New regression
+  tests in the readonly/role-guard family (`tests/test_readonly_enforcement.py`,
+  `tests/readonly_ui.spec.js`, `tests/role_controls.spec.js`) asserting: readonly
+  cannot read transcripts/responses; the score IS visible to the agreed roles.
+- **Frontend:** gate the Lesson Plans section + transcript view by the new rule;
+  surface only the score to the roles that should see it; keep the existing
+  `canWrite` / role-chip / 403-toast patterns.
+- **Docs:** update `01_user_provisioning.md` "Decisions locked" (this reverses the
+  current locked decision) and `deploy/SECURITY_REVIEW.md` R6.
+
+### Why it's parked
+The data model (scoring), the new LLM principal, and the admin-vs-child-vs-readonly
+matrix are all unsettled. Premature tightening could also break the current
+family-visible UX that people may be relying on. **Decision owner: project owner.**
+No code change until Q1-Q5 are answered.

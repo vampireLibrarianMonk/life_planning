@@ -100,6 +100,26 @@ python3 deploy/drill/drill.py teardown        # archive + full delete of the thr
 Record results in `next_steps/02_backlog.md` (date, RTO per switch from the
 timeline, writes lost, media result, any warning).
 
+## Phase 7: real loss of east (pause, not hold)
+
+Run only after Phases 0 to 6 pass and east and west are back to primary and
+standby. Use a fresh throwaway profile (`drill.py setup`) and a running writer.
+
+```bash
+aws apprunner pause-service --service-arn "$SERVICE_ARN" --region us-east-1   # the "outage"
+# Route 53 moves the site to west after about 2 min (writer sees 404s, then 503s).
+printf 'PROMOTE-WEST\n' | SEED_FROM_WEST_COPY=1 ./deploy/failover_control.sh promote-west
+python3 deploy/drill/drill.py verify        # acknowledged writes missing?
+aws apprunner resume-service --service-arn "$SERVICE_ARN" --region us-east-1   # NOT held
+```
+
+Watch where Route 53 sends traffic after the resume. **As of 2026-12-17 east
+returns as a second primary and takes the site back (split brain), so until the
+fix lands, hold east instead of resuming it:** set `DB_ROLE=standby` and
+`HEALTH_FORCE_FAIL=1` on east before the resume, or run `hold-east` as soon as it
+is up. Then fail back with Phase 3's commands. Record RTO, lost writes and the
+replication lag in the backlog.
+
 ## If something goes wrong
 
 - **East won't come back:** leave west promoted; it is a full writer. Fix east

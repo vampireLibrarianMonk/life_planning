@@ -99,8 +99,7 @@ the backlog list below.
 - **2026-12-18:** KMS keys `alias/house` (`0f84aa1d…`) and `test-key`
   (`3e57a7fc…`) are permanently deleted. Cancel with
   `aws kms cancel-key-deletion --key-id <id> --region us-east-1` before then.
-  The house CloudTrail logs from 2026-01-18 to about 2026-12-11 are already
-  unreadable (key is pending deletion); 12-18 makes it permanent. See the backlog.
+  Nothing depends on them now; the old trail's logs were deleted on purpose.
 - `writer-fence-*` test prefixes (~100 MiB) in the east DB bucket expire via
   the 60-day noncurrent lifecycle (Object Lock blocks deleting them now).
 - Old drill prefixes in the DB buckets (`life_plan.db-west`, earlier
@@ -108,10 +107,10 @@ the backlog list below.
 
 ## Backlog items not started
 
-- Decide on the old CloudTrail logs before 2026-12-18 10:20 EST. The NEW trail
-  `life-planning-audit` is live and verified (2026-12-16); still to do: validate
-  its digest files, then delete the old trail (after the decision). Then run
-  drills A to D (east loss, sessions, email, front end).
+- CloudTrail is DONE: `life-planning-audit` live and validated; old trail,
+  bucket and alias deleted 2026-12-16. Drill A was run 2026-12-17 (UTC): a
+  returning east becomes a second primary (split brain) and 12 writes were lost;
+  the fix is not built. Next: decide the fix design, then drills B to D (east loss, sessions, email, front end).
   All planned in the backlog under "Failure drills not yet run" and "Account
   audit trail".
 - SMS Center (Pass 6), blocked on A2P 10DLC registration.

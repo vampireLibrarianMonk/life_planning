@@ -14,6 +14,7 @@
 #   ./deploy/failover_control.sh standby-west      # one-time cutover: west becomes a read-only follower of east
 #   ./deploy/failover_control.sh hold-east         # east fails its health check and becomes read-only (traffic -> west)
 #   ./deploy/failover_control.sh promote-west      # west becomes the writer, on a NEW private prefix
+#                                                  #   (SEED_FROM_WEST_COPY=1: seed from west's own replicated copy)
 #   ./deploy/failover_control.sh freeze-west       # west becomes read-only (follows its own prefix) so its data stops changing
 #   ./deploy/failover_control.sh reconcile-to-east # copy west's DB (to a NEW prefix) and uploads to east; east follows it read-only
 #   ./deploy/failover_control.sh release-east      # east becomes the writer and passes its health check (traffic -> east)
@@ -157,9 +158,19 @@ case "$cmd" in
     # seeding, and start from a day-old database.
     promoted_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     private="life_plan.db-west-$(date -u +%Y%m%d-%H%M%S)"
+    # Where to seed from. Normally east's bucket (west was following it). If
+    # east's REGION is down that read fails, so SEED_FROM_WEST_COPY=1 seeds from
+    # the S3-replicated copy of east's replica in west's own bucket instead. That
+    # copy lags east by the replication delay, so recent writes may be missing.
+    if [ "${SEED_FROM_WEST_COPY:-0}" = "1" ]; then
+      seed_url="s3://$WEST_DB/$follow_path?region=us-west-2"
+      echo "Seeding from west's replicated copy: $seed_url (may lag east)."
+    else
+      seed_url="s3://$follow_bucket/$follow_path?region=us-east-1"
+    fi
     set_west_env DB_ROLE=primary DB_REPLICA_BUCKET="$WEST_DB" \
       LITESTREAM_REPLICA_REGION=us-west-2 LITESTREAM_REPLICA_PATH="$private" \
-      DB_SEED_REPLICA_URL="s3://$follow_bucket/$follow_path?region=us-east-1" \
+      DB_SEED_REPLICA_URL="$seed_url" \
       DB_PROMOTED_AT="$promoted_at"
     echo "West is now primary. Verify: $SITE/api/health shows us-west-2 primary."
     ;;

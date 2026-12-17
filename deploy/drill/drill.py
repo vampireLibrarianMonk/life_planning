@@ -168,6 +168,15 @@ def cmd_verify(a, st, sp):
         raise SystemExit(f"list contacts failed: HTTP {code}")
     present = {x["display_name"] for x in json.loads(body)}
     recs = [json.loads(line) for line in Path(a.log).read_text().splitlines() if line.strip()]
+    # The log is append-only and survives teardown, so it can hold records from
+    # an earlier drill. Those write to a profile that no longer exists and would
+    # all be reported lost. Count only records from this profile's lifetime.
+    since = st.get("created_at")
+    if since:
+        stale = [r for r in recs if r["sent"] < since]
+        if stale:
+            print(f"ignoring {len(stale)} log records older than this profile ({since})")
+        recs = [r for r in recs if r["sent"] >= since]
     acked = [r for r in recs if r["http"] == 201]
     lost = [r for r in acked if r["marker"] not in present]
     refused = [r for r in recs if r["http"] == 503]

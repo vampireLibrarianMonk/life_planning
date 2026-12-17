@@ -982,7 +982,7 @@ exception before restoring those managed rules from global `COUNT` to `BLOCK`.
 
 ---
 
-## Account audit trail: migrate to a Life Plan trail, then delete the house trail (not started; OWNER DECISION on old logs due 2026-12-18)
+## Account audit trail: migrate to a Life Plan trail, then delete the house trail (NEW TRAIL LIVE 2026-12-16; old trail still running; OWNER DECISION on old logs due 2026-12-18)
 
 **Why:** the only CloudTrail trail in the account is `house-planner-management`
 (home region us-east-1). It logs management events for the whole account,
@@ -1033,6 +1033,24 @@ then delete the old one.
   `kms:Decrypt` under the key policy. Cost: about $1 for the extra key month
   plus a few cents of S3. `test-key` is not used by any trail.
 - Whichever you pick, do it before 10:20 EST on 12-18. Key deletion can't be undone.
+
+### Status 2026-12-16 evening: step 1 and most of step 2 done
+
+- **Created** trail `life-planning-audit`, bucket `life-planning-cloudtrail-1b0943bbcef9f0f8435c4ba7`, key
+  `alias/life-planning-trail` (`2dcae7b0`). Settings match the old trail (multi-region,
+  global events, validation, management events). Details in
+  `deploy/DEPLOYMENT_STEPS.md`, "Audit trail".
+- **Verified:** `IsLogging` true, no delivery error. Log files land in the new
+  bucket within minutes, encrypted with the new key, and I decrypted and read
+  them. My marker calls (`GetAccountSummary`, `DescribeKey`) appear in the log
+  about 2 minutes after I made them, attributed to `house-user`. The site stayed up
+  (`/api/alive` 200). Both trails are logging side by side, so there is no gap.
+- **Still open:** `validate-logs` (needs the first digest file, about an hour
+  after creation). Then step 3, which is not started: stop and delete the old
+  trail, empty and delete its bucket, delete the alias. Step 3 destroys the
+  old logs, so it waits for the owner decision above.
+- The old trail's logs written 2026-12-12 to the deletion are AES256 and readable.
+  Deleting the old trail drops those few days unless they are copied first.
 
 ### Step 1: create the Life Plan trail
 1. Create the log bucket `life-planning-cloudtrail-<suffix>` in us-east-1 with:

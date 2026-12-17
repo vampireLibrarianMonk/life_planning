@@ -335,6 +335,31 @@ These were real bugs found while deploying — all fixed and committed:
 
 ---
 
+## Audit trail (CloudTrail)
+
+Created 2026-12-16. Names are in `.arn-env` as `CLOUDTRAIL_NAME`,
+`CLOUDTRAIL_BUCKET` and `CLOUDTRAIL_KMS_KEY_ID`.
+
+| Piece | Value |
+|---|---|
+| Trail | `life-planning-audit`, us-east-1 home, multi-region, global service events, log-file validation on, management events read and write, data events off |
+| Bucket | `life-planning-cloudtrail-1b0943bbcef9f0f8435c4ba7` (us-east-1): Block Public Access, versioning on, SSE-KMS with the dedicated key, TLS-only policy, tag `project=life-planning` |
+| Key | `alias/life-planning-trail`, single-region, rotation on. The key policy lets CloudTrail generate data keys for this trail only, and lets `house-user` decrypt CloudTrail logs |
+| Retention | Glacier after 90 days, expire after 365, noncurrent versions after 30, incomplete uploads after 7 |
+
+Check it:
+
+```bash
+set -a; . ./.arn-env; set +a
+aws cloudtrail get-trail-status --name "$CLOUDTRAIL_NAME" --region us-east-1 \
+  --query '{logging:IsLogging,err:LatestDeliveryError,last:LatestDeliveryTime,digest:LatestDigestDeliveryTime}'
+# digest files appear after about an hour; then validate (adjust the start time):
+aws cloudtrail validate-logs --trail-arn arn:aws:cloudtrail:us-east-1:809784555426:trail/"$CLOUDTRAIL_NAME" \
+  --start-time "$(date -u -d '2 hours ago' +%FT%TZ)" --region us-east-1
+```
+
+Do not use the multi-region app key (`alias/life-planning-mr`) for the trail.
+
 ## Email (Amazon SES) — account invitations
 
 New-user invitations (one-time, 72h "set your password" links) are sent by the

@@ -26,6 +26,14 @@ reconciled or promoted prefix starts fresh.
 Fail-closed: if S3 can't be reached to check, the commit is refused. A false
 503 can be retried. A write accepted by a stale container is lost.
 
+The commit path does not wait on the network. A background thread re-reads the
+generation every ``CHECK_SECONDS``; the commit hook only reads its answer and
+refuses once no read has succeeded for ``WRITE_FENCE_STALE_SECONDS``. (Until
+2026-12-17 the hook read S3 itself, with boto3's default retries. A route has
+usually flushed by then and holds SQLite's write lock, so with the network cut
+each commit waited about a minute and every other request failed with HTTP 500
+"database is locked". Found by the owner-record blind-east live test.)
+
 Local mode and standbys don't use the fence (no replica bucket, or no writes).
 """
 
@@ -41,6 +49,8 @@ from datetime import UTC, datetime
 log = logging.getLogger("writefence")
 
 CHECK_SECONDS = float(os.getenv("WRITE_FENCE_CHECK_SECONDS", "1.0"))
+# Refuse commits once no generation read has succeeded for this long.
+STALE_SECONDS = float(os.getenv("WRITE_FENCE_STALE_SECONDS", "5"))
 FENCE_NAME = "writer-generation.json"
 # Written by the entrypoint's early claim, read by the app at startup. Lives
 # next to the database (writable by the app user only), not in shared /tmp.
@@ -65,12 +75,20 @@ class _Fence:
         self._lock = threading.Lock()
         self._checked_at = 0.0
         self._fenced = False
+        self._ok_at = 0.0  # wall clock of the last successful read (background mode)
+        self._bg: threading.Thread | None = None
 
     def _client(self):
         if self._s3 is None:
             import boto3  # lazy: never imported in local mode
+            from botocore.config import Config
 
-            self._s3 = boto3.client("s3", region_name=self.region)
+            # Short timeouts, one attempt: never hang a container on a dead network.
+            self._s3 = boto3.client(
+                "s3",
+                region_name=self.region,
+                config=Config(connect_timeout=3, read_timeout=3, retries={"max_attempts": 1}),
+            )
         return self._s3
 
     def _read(self) -> tuple[int, str | None]:
@@ -128,12 +146,48 @@ class _Fence:
             return self.generation
         raise RuntimeError("write fence: could not claim a generation after 20 attempts")
 
+    def tick(self) -> None:
+        """One background read. Never raises."""
+        try:
+            current, _ = self._read()
+        except Exception as e:  # noqa: BLE001
+            log.warning("write fence: cannot read generation (%s)", e)
+            return
+        if current != self.generation:
+            self._fenced = True
+            log.warning(
+                "write fence: generation %s superseded by %s; refusing writes",
+                self.generation,
+                current,
+            )
+            return
+        self._ok_at = time.time()
+
+    def start_background(self) -> None:
+        if self._bg is not None:
+            return
+
+        def loop() -> None:
+            while True:
+                time.sleep(CHECK_SECONDS)
+                if self.enabled and not self._fenced:
+                    self.tick()
+
+        self._bg = threading.Thread(target=loop, name="write-fence", daemon=True)
+        self._bg.start()
+
     def check(self) -> None:
         """Raise WriteFencedError unless this container still holds the newest generation."""
         if not self.enabled:
             return
         if self._fenced:
             raise WriteFencedError(self.generation)
+        if self._bg is not None:
+            age = time.time() - self._ok_at
+            if age < 0 or age > STALE_SECONDS:
+                log.error("write fence: generation not confirmed for %.0fs; refusing write", age)
+                raise WriteFencedError(self.generation)
+            return
         now = time.monotonic()
         if now - self._checked_at < CHECK_SECONDS:
             return
@@ -217,6 +271,8 @@ def start_if_writer() -> None:
     FENCE.enabled = True
     FENCE._checked_at = 0.0  # verify on the first write: a newer claim may exist
     log.warning("write fence: adopted generation %s from the entrypoint claim", gen)
+    FENCE.tick()  # a newer claim may already exist; confirm before serving
+    FENCE.start_background()
 
 
 if __name__ == "__main__":  # python -m writefence  (entrypoint)

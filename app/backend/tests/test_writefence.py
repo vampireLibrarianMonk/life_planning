@@ -229,3 +229,94 @@ def test_fenced_request_returns_503(monkeypatch, tmp_path):
     names = [p["name"] for p in client.get("/api/profiles/").json()]
     assert "Must Not Persist" not in names
     wf.FENCE.enabled = False  # don't leak into other tests
+
+
+# --- background mode (2026-12-17): the commit path never waits on S3 ---------
+
+
+def _bg(wf, fake):
+    f = wf._Fence()
+    f._s3 = fake
+    f.claim("b", "p", None)
+    f._bg = object()  # background mode without a real thread
+    f._ok_at = __import__("time").time()
+    return f
+
+
+def test_background_commit_path_does_not_read_s3():
+    fake = FakeS3()
+    wf, _ = _fresh_fence(fake)
+    f = _bg(wf, fake)
+    reads = []
+    real = fake.get_object
+    fake.get_object = lambda **kw: (reads.append(1), real(**kw))[1]
+    for _ in range(20):
+        f._checked_at = -1e9  # defeat the old 1 s cache: only background mode avoids the read
+        f._ok_at = __import__("time").time()
+        f.check()
+    assert reads == []
+
+
+def test_background_tick_fences_after_a_newer_claim():
+    fake = FakeS3()
+    wf, _ = _fresh_fence(fake)
+    f = _bg(wf, fake)
+    newer = wf._Fence()
+    newer._s3 = fake
+    newer.claim("b", "p", None)
+    f.tick()
+    with pytest.raises(wf.WriteFencedError):
+        f.check()
+
+
+def test_background_refuses_when_reads_keep_failing(monkeypatch):
+    fake = FakeS3()
+    wf, _ = _fresh_fence(fake)
+    f = _bg(wf, fake)
+    t0 = __import__("time").time()
+    fake.fail_reads = True
+    monkeypatch.setattr(wf.time, "time", lambda: t0 + wf.STALE_SECONDS + 1)
+    f.tick()
+    with pytest.raises(wf.WriteFencedError):
+        f.check()
+    fake.fail_reads = False
+    f.tick()
+    f.check()  # recovers: being unconfirmed is not sticky
+
+
+def test_background_refresher_keeps_running(monkeypatch):
+    import time as _t
+
+    fake = FakeS3()
+    wf, _ = _fresh_fence(fake)
+    f = wf._Fence()
+    f._s3 = fake
+    f.claim("b", "p", None)
+    monkeypatch.setattr(wf, "CHECK_SECONDS", 0.02)
+    reads = []
+    real = fake.get_object
+    fake.get_object = lambda **kw: (reads.append(1), real(**kw))[1]
+    f.start_background()
+    _t.sleep(0.5)
+    assert len(reads) >= 5
+    f.check()
+
+
+def test_adopting_the_entrypoint_claim_starts_the_refresher(monkeypatch, tmp_path):
+    fake = FakeS3()
+    wf, _ = _fresh_fence(fake)
+    monkeypatch.setenv("DB_REPLICA_BUCKET", "b")
+    monkeypatch.setenv("LITESTREAM_REPLICA_PATH", "p")
+    monkeypatch.delenv("DB_ROLE", raising=False)
+    claim = tmp_path / "gen"
+    claim.write_text("1")
+    monkeypatch.setattr(wf, "CLAIM_FILE", str(claim))
+    wf.FENCE._s3 = fake
+    other = wf._Fence()
+    other._s3 = fake
+    other.claim("b", "p", None)  # generation 1 exists
+    started = []
+    monkeypatch.setattr(wf._Fence, "start_background", lambda self: started.append(1))
+    wf.start_if_writer()
+    assert started == [1] and wf.FENCE._ok_at > 0
+    wf.FENCE.enabled = False

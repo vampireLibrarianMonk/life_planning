@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 import config as app_config
 import dbrole
 import writefence
+import writerowner
 from auth import hash_password
 from database import Base, SessionLocal, engine, ensure_columns
 from models import User
@@ -40,10 +41,12 @@ from routes import (
 if not dbrole.is_standby():
     # Claim the writer generation BEFORE any write (schema, migration, seed), so
     # an older container still running refuses its next commit from here on.
+    writerowner.start_if_writer()
     writefence.start_if_writer()
     Base.metadata.create_all(bind=engine)
     ensure_columns()  # additive SQLite migration for new User columns
 writefence.install(SessionLocal)
+writerowner.install(SessionLocal)
 
 # In AWS (public) mode, do not expose the interactive API explorer / schema.
 # Keep them in local dev for convenience.
@@ -51,6 +54,16 @@ _docs_kwargs = (
     {"docs_url": None, "redoc_url": None, "openapi_url": None} if app_config.IS_AWS else {}
 )
 app = FastAPI(title="Life Plan Tracker", version="0.1.0", **_docs_kwargs)
+
+
+@app.exception_handler(writerowner.OwnerFencedError)
+async def _owner_fenced(_request, _exc):
+    # This region is not (or no longer) the owner of writes. Nothing was committed.
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "This region is not accepting writes right now. Please retry shortly."},
+        headers={"Retry-After": "5"},
+    )
 
 
 @app.exception_handler(writefence.WriteFencedError)
@@ -252,6 +265,14 @@ def health():
         return JSONResponse(
             status_code=503,
             content={"status": "forced_fail", "config": config.public_summary()},
+        )
+    # A region that is not the owner of writes must not look healthy, or Route 53
+    # would send users to it. Covers east booting as a follower and east fenced
+    # while running.
+    if os.getenv("WRITER_DEMOTED", "0") == "1" or not writerowner.OWNER.healthy():
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_owner", "config": config.public_summary()},
         )
     return {"status": "ok", "config": config.public_summary()}
 

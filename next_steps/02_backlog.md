@@ -982,7 +982,7 @@ exception before restoring those managed rules from global `COUNT` to `BLOCK`.
 
 ---
 
-## Account audit trail: migrate to a Life Plan trail, then delete the house trail (NEW TRAIL LIVE 2026-12-16; old trail still running; OWNER DECISION on old logs due 2026-12-18)
+## Account audit trail: migrate to a Life Plan trail, then delete the house trail (DONE 2026-12-16: new trail live and validated; old trail, bucket and alias deleted)
 
 **Why:** the only CloudTrail trail in the account is `house-planner-management`
 (home region us-east-1). It logs management events for the whole account,
@@ -1051,6 +1051,18 @@ then delete the old one.
   old logs, so it waits for the owner decision above.
 - The old trail's logs written 2026-12-12 to the deletion are AES256 and readable.
   Deleting the old trail drops those few days unless they are copied first.
+
+### Done 2026-12-16 19:43 EST (owner said: delete the old logs)
+
+- `validate-logs` on `life-planning-audit` passed: 1/1 digest files and 32/32
+  log files valid.
+- Deleted the old trail `house-planner-management`, emptied and deleted
+  `aws-cloudtrail-logs-809784555426-150e9705` (about 324,000 objects, with
+  `aws s3 rm --recursive`; versioning was off), and deleted `alias/house`. That
+  also removed the readable logs from 2026-12-12 on. `list-trails` now shows
+  exactly one trail, `life-planning-audit`, logging.
+- The two keys `0f84aa1d` (house) and `3e57a7fc` (test-key) are still
+  scheduled for deletion on 2026-12-18; nothing else to do.
 
 ### Step 1: create the Life Plan trail
 1. Create the log bucket `life-planning-cloudtrail-<suffix>` in us-east-1 with:
@@ -1131,7 +1143,7 @@ The 2026-12-16 checks below were all read-only against production. Items marked
    real bug.
 4. Fixes found by the drills, each through its own PR.
 
-### Drill A: real loss of east (highest risk)
+### Drill A: real loss of east (highest risk) — RUN 2026-12-16/17: split brain CONFIRMED, fix not built
 
 **What is already true (verified 2026-12-16):**
 - East's DB bucket has an S3 replication rule `db-east-to-west` into the west DB
@@ -1185,6 +1197,64 @@ The 2026-12-16 checks below were all read-only against production. Items marked
 
 **Pass:** RTO recorded; loss bounded by measured replication lag; east returning
 cannot take traffic from a promoted west; fail-back verifies with 0 lost.
+
+#### Results (2026-12-17 00:48 to 01:18 UTC; throwaway profile, a write every 2 s)
+
+East was stopped with `aws apprunner pause-service`, not `hold-east`. That is
+the closest safe imitation of an outage. It is not a region loss: east's App
+Runner control plane and S3 bucket stayed reachable, and a pause lets Litestream
+flush on shutdown, so the zero-loss result below is the best case.
+
+| Step | Measured |
+|---|---|
+| Replication lag, east bucket to west copy (10 writes) | median 5.5 s, worst 14.2 s (east object itself appears in 0.2 to 1.6 s) |
+| Pause east to the public site answering from west | 139 s |
+| Writer during that time | 53 requests got **HTTP 404** from 00:49:07 to 00:51:00 (the paused service), then 65 got the standby's 503 until promotion |
+| `promote-west` seeded from west's own copy | 3 min 12 s (00:52:08 to 00:55:20); first write accepted on west primary at 00:54:10 |
+| **Pause to first write accepted on west** | **about 5.5 minutes** (the promote command started about 1 min after traffic moved because I typed it by hand) |
+| Acknowledged writes lost by the promotion | **0 of 73** (graceful pause; in a hard failure expect up to the replication lag, about 15 s, plus Litestream's 1 s sync) |
+
+**Split brain confirmed.** East was resumed without a hold, as it would restart
+after a real outage:
+- 00:58:12 east answers its own `/api/health` as `primary`, fence generation 3,
+  restored from its own old prefix.
+- 00:59:53 Route 53 sends the site back to east, about 3 min after the resume.
+- From 00:59:56 east accepted writes (12 before I stopped the writer at 01:00:20)
+  while west, the real owner of the newer data, was also a primary.
+- At that moment **125 of the 156 acknowledged writes were missing from the
+  site**, because east held none of what west had accepted. Both regions were
+  primary at once, as predicted. The fence did not help: east and west write to
+  different prefixes, so they never meet.
+
+**Recovery** used the existing fail-back (`hold-east`, `freeze-west`,
+`reconcile-to-east`, `release-east`, `demote-west`): 01:01:34 to 01:18:09, about
+16.5 min. Everything west acknowledged survived. **The 12 writes east accepted
+during the split brain were lost**, because `reconcile-to-east` makes west's data
+authoritative. With real users, the loss grows with every minute east serves.
+Robert's data afterwards: unchanged (689 entries, 41 media rows with 17 live,
+contacts 1 to 5, 9 users).
+
+**Tooling found or added:**
+- `promote-west` now has `SEED_FROM_WEST_COPY=1` (seed from west's replicated copy
+  in west's bucket). Used in this drill; works.
+- `drill.py verify` counted records from the previous drill as lost (the log
+  survives teardown). It now ignores records older than the profile.
+- Not tested: a real loss of the us-east-1 control plane. `promote-west` calls
+  east's App Runner API in its guard; the script should proceed when that call
+  fails and the site answers from west, but I did not run it.
+
+**Still to do (needs a design decision first):**
+1. Stop a returning east from becoming primary. The marker idea above is the
+   leading option: `promote-west` writes `promoted-writer.json` to the west
+   bucket, and east's entrypoint reads it at boot and stays standby when it
+   names a newer writer. Open question: what east does when it can't read the
+   marker.
+2. Replace the 404 window with something a user can read: the paused service
+   answers 404 for about 2 minutes before Route 53 moves traffic. A faster health
+   check (10 s interval) or a lower DNS TTL would shorten it; both cost money or
+   change failover behaviour, so decide deliberately.
+3. Re-run steps 4 and 5 of the plan after the fix, then add the real-outage
+   steps to `RUNBOOK.md` (a draft is there as Phase 7).
 
 ### Drill B: sessions and password changes across regions
 

@@ -31,7 +31,7 @@ harness wrote through the public site, logged every write the site confirmed
 | S4 | Restart of the writer region under writes (write fence) | **PASS (prod)** | 2026-12-16 | West restarted while promoted: 25 refused with 503 over 72 s, 0 lost. Old container fenced 2 s after the new claim. |
 | S5 | Uploads across failover and fail-back | **PASS (prod)** | 2026-12-16 | Photos uploaded on east and on west all open from east afterwards |
 | S6 | Unplanned loss of east (`pause-service`), promote from west's copy | **PASS (prod)** | 2026-12-17 | 0 of 73 lost. 139 s to the site moving; about 5.5 min to the first write on west. Graceful pause: best case. |
-| S7 | **East returns by itself after S6** | **FAIL (prod)** | 2026-12-17 | Split brain: east came back as a second primary, the site moved back to it after about 3 min, **12 writes lost**. Fixed by the owner record (S8 to S13), not yet deployed. Until then: `hold-east` by hand. |
+| S7 | **East returns by itself after S6** | **FAIL (prod)**, fixed | 2026-12-17 | Split brain: east came back as a second primary, the site moved back to it after about 3 min, **12 writes lost**. Re-run as S16 with the owner record: PASS. |
 | S8 | East returns while the owner record says W | **PASS (live)** | 2026-12-17 | Boots as read-only follower of west's data, `/api/health` 503 `not_owner`, writes 503, serves west's data |
 | S9 | Full cycle with the record: W → N → copy → E (the all-clear) | **PASS (live)** | 2026-12-17 | East returns as writer with all of west's writes and none of the refused ones; old west stays refused |
 | S10 | Record changes while east is under load (3 runs) | **PASS (live)** | 2026-12-17 | East refuses 2.0 to 2.4 s after the change; 0 lost on west (44 to 46 acknowledged per run) |
@@ -40,7 +40,7 @@ harness wrote through the public site, logged every write the site confirmed
 | S13 | Frozen east (`docker pause` 30 s across the takeover) | **PASS (live)** | 2026-12-17 | First write after waking refused within 0.05 s; nothing landed |
 | S14 | Owner record unreadable at boot | **PASS (live)** | 2026-12-17 | Gate waits, then the container exits (code 77); the app never starts as a writer |
 | S15 | West deployed before the record is written (wrong order) | **FAIL (live), on purpose** | 2026-12-17 | 22 lost. Shows the order in `promote-west` matters; the tool writes the record first. |
-| S16 | Owner record in production, then a repeat of S6 and S7 | **NOT RUN** | | Record live since 2026-12-18 01:19 UTC (owner E, v1); drill awaiting owner go-ahead |
+| S16 | **Owner record in production: unplanned loss of east, east returns unheld, fail-back** | **PASS (prod)** | 2026-12-18 | **0 lost of 375.** East returned as a read-only follower of west (`not_owner`, 503) and the site **stayed on west for the full 6 min watched**. Fail-back with east never held: record W → N → E. Section 7. |
 | S17 | Real loss of the us-east-1 region (S3 and App Runner API unreachable) | **NOT RUN** | | Can't be done safely in this account; S11 and S12 are the closest substitutes |
 | S18 | Sessions and password changes across regions (Drill B) | **NOT RUN** | | Planned in the backlog |
 | S19 | Email during failover (Drill C) | **NOT RUN** | | Known gap: events only reach us-east-1 |
@@ -62,7 +62,7 @@ guard whose removal no test notices does not count as tested.
 
 ## 3. Open items, in order
 
-1. ~~Merge and deploy the owner record (PR #36).~~ Done 2026-12-18: image `20261218-005139`, record enabled. Then run S16: pause east,
+1. ~~Merge and deploy the owner record (PR #36), then run S16.~~ Done 2026-12-18, S16 PASS. Original plan: pause east,
    promote west, resume east unheld. Pass: east returns as a follower, the site
    stays on west, 0 lost, then `release-east` moves the site back.
 2. Choose the background check interval (1 s at about $1 a month per guard, or 5 s
@@ -86,9 +86,10 @@ Every one of these was found by a test, not by a user.
 | 2026-12-15 | Restart of a writer lost 20 writes (two containers) | Thorough drill | Write fence (PR #29) | fixed, deployed |
 | 2026-12-16 | Drill photo was de-duplicated, so the west upload stored nothing | S5 | Unique photo per upload (PR #30) | fixed |
 | 2026-12-17 | `verify` counted the previous drill's records as lost | S6 | Ignores records older than the profile (PR #34) | fixed |
-| 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | deployed 2026-12-18; to re-drill (S16) |
+| 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | fixed, verified in prod (S16) |
 | 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | deployed 2026-12-18 |
 | 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | fixed |
+| 2026-12-18 | During fail-back the site sat on east-as-follower for about 2 min (both regions failing health; Route 53 then serves the primary) | S16 | None needed: both refuse writes in that window, nothing lost. Documented. | by design |
 | 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold (PR #37) | fixed |
 
 Unexplained, kept for the record: the 2026-11-23 west deploy crashed with
@@ -115,3 +116,44 @@ Kept because they explain the history. They do not test today's design.
 3. Update the scoreboard row (status, date, one-line result), add any defect to
    section 4, and put the full write-up in the backlog.
 4. If the result changes the design, update `STRATEGY.md` and its decision log.
+
+## 7. S16 in detail (2026-12-18 01:54 to 02:26 UTC)
+
+Owner record live, image `20261218-005139`, interval 1 s, lease 20 s, drain 25 s.
+Throwaway profile, a write every 2 s through the public site.
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| Pause east (`pause-service`) | 01:55:30 | Writer: 50 x HTTP 404 from the paused service |
+| Site moves to west | 01:57:44 | **155 s** after the pause; west read-only, 43 x 503 |
+| `promote-west` (normal seed) | 01:57:52 record → **W v2** | West's gate: `W is the owner (version 2); booting as primary` at 01:58:37 |
+| First write on west | 01:59:49 | **about 4 min 20 s** after the pause; photo uploaded on west |
+| **Resume east, not held** | 02:02:01 | East's gate 02:03:34: `owner is W (version 2); this node (E) boots read-only and follows` west's prefix |
+| East's health | 02:03:39 onward | **503 `not_owner`, `demoted=True`**; east health check 6/6 Failure; west 6/6 Success |
+| Site | 02:02 to 02:09 | **Stayed on west.** 119 writes accepted, all on west. (Drill A: site moved to east about 3 min after the resume.) |
+| `freeze-west` | 02:09:24 | record → **N v3**; west refuses writes |
+| `reconcile-to-east` (east **not** held) | 02:12:42 | Allowed because the record is N (PR #37); copied west's data to a new east prefix and 1 upload |
+| `release-east` | 02:15:49 | record → **E v4** (the all-clear); east's gate: `E is the owner (version 4); booting as primary` |
+| Site back on east | 02:19:56 | First write on east |
+| `demote-west` | 02:23:27 | West follows east's new prefix |
+
+**Totals:** 686 attempts, **375 acknowledged, 375 present, 0 lost.** 261 refused
+with 503 while read-only, 50 got 404 from the paused east. Both photos (one
+uploaded on east, one on west) open afterwards. Read-only from freeze to first
+write on east: **about 10.5 min.**
+
+**Observation, not a defect:** from about 02:11 to 02:14 the site answered from
+**east as a follower** even though both refuse writes. During `N` both regions fail
+their health checks, and when every record is unhealthy Route 53 answers with
+the primary. Writes got 503 either way; nothing could be lost. It only changes
+which read-only region shows the page.
+
+**Not shown by this drill:** the boot gate's 25 s drain did not run on west,
+because west's container reached the gate 45 s after the record changed, which
+is past the drain window. The drain is proven by the live test S12 (0 s drain
+lost 27 writes). Also not shown: the `SEED_FROM_WEST_COPY` path (normal seeding
+was used), and a real region loss (S17).
+
+After the drill: east primary on `life_plan.db-reconciled-20261218-021251`,
+record E v4, west standby; both health checks 6/6. Robert's data unchanged (689
+entries, 41 media rows with 17 live, contacts 1 to 5, 9 users).

@@ -129,7 +129,7 @@ owner record is deployed, because then a wrong promotion is at least fenced.
 
 ## 5. East comes back
 
-- **With the owner record (live since 2026-12-18; not yet drilled in production):** east's gate reads owner `W`, boots as
+- **With the owner record (live since 2026-12-18; production drill S16 passed):** east's gate reads owner `W`, boots as
   a read-only follower of west's prefix, and fails `/api/health`. The site stays
   on west and nothing is lost. Nobody has to act quickly.
 - **Without it (before 2026-12-18, or with `WRITER_OWNER=0`):** east boots as a writer on its own old data,
@@ -141,7 +141,7 @@ owner record is deployed, because then a wrong promotion is at least fenced.
 ## 6. Fail-back: the all-clear
 
 Run when east is healthy again. The site is read-only from step 1 to step 4,
-measured at about 9 minutes per fail-back.
+measured at 9 to 10.5 minutes per fail-back.
 
 | Step | Command | What it does |
 |---|---|---|
@@ -150,6 +150,10 @@ measured at about 9 minutes per fail-back.
 | 3 | verify | Compare east's new prefix to west's frozen data, table by table. |
 | 4 | `release-east` | Record → `E`: **this is the all-clear.** East redeploys as the writer on the new prefix and passes its health check; Route 53 moves the site back. Refuses while west is still a writer. |
 | 5 | `demote-west` | West follows east's new prefix again. Refuses while east is still held. |
+
+While the record is `N`, both regions fail their health checks, and Route 53
+then answers with the primary (east, a read-only follower). Users see a read-only
+site either way; this only changes which region shows it.
 
 The all-clear is the record, not east's health. East passing its health check is
 the **result** of the operator writing `E`, never a trigger on its own. Route 53
@@ -172,8 +176,6 @@ after 2026-12-24, when Object Lock's 7-day retention ends. See the backlog.
 
 Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 
-- The owner record is deployed but not yet drilled in production (S16 in
-  `TESTING.md`). Until it is, treat a returning east as unproven and hold it by hand.
 - No real loss of the us-east-1 region has been tested. Drills pause App Runner
   or force the health check to fail, which leaves east's S3 and control plane up.
 - Email during failover: SES events go only to us-east-1, and the standby refuses
@@ -200,3 +202,4 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 | 2026-12-17 | Guards read S3 off the commit path | A dead network turned every request into HTTP 500 |
 | 2026-12-17 | `reconcile-to-east` accepts record N instead of a held east | In a real outage east can't be held |
 | 2026-12-18 | Owner record deployed and enabled; checks stay at 1 s | Owner did not ask for 5 s; 1 s keeps a superseded container's window short |
+| 2026-12-18 | A returning east no longer needs a manual hold | S16 passed in production: east returned as a follower, site stayed on west, 0 lost |

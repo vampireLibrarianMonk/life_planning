@@ -9,7 +9,7 @@ rectangle "Write fence (writefence.py)\nDEPLOYED 2026-12-15" as fence #EAF7EE {
   rectangle "New container claims N+1 BEFORE restoring;\nold one refuses commits" as fa
 }
 
-rectangle "Owner record (writerowner.py)\nBUILT, NOT DEPLOYED" as owner #FFF8E0 {
+rectangle "Owner record (writerowner.py)\nDEPLOYED 2026-12-18, S16 PASS" as owner #EAF7EE {
   rectangle "Problem: a returning east became a second\nprimary next to a promoted west" as op
   rectangle "owner E / W / N + version in\nwest DB bucket: writer-owner/owner.json" as og
   rectangle "Writer reads it before restoring; a non-owner\nboots as follower with a failing health check" as oa

@@ -1243,8 +1243,8 @@ contacts 1 to 5, 9 users).
   east's App Runner API in its guard; the script should proceed when that call
   fails and the site answers from west, but I did not run it.
 
-**Still to do (needs a design decision first):**
-1. Stop a returning east from becoming primary. The marker idea above is the
+**Still to do:**
+1. Stop a returning east from becoming primary. **BUILT AND TESTED 2026-12-17, not deployed** (writer owner record; see `next_steps/writer_owner_design.md`). The marker idea above is the
    leading option: `promote-west` writes `promoted-writer.json` to the west
    bucket, and east's entrypoint reads it at boot and stays standby when it
    names a newer writer. Open question: what east does when it can't read the
@@ -1780,3 +1780,15 @@ The data model (scoring), the new LLM principal, and the admin-vs-child-vs-reado
 matrix are all unsettled. Premature tightening could also break the current
 family-visible UX that people may be relying on. **Decision owner: project owner.**
 No code change until Q1-Q5 are answered.
+
+---
+
+## Test leftovers in the DB buckets (delete after 2026-12-24)
+
+About 1,000 objects, 682 MiB, roughly $0.015 a month, from the fence and owner
+record tests (prefixes `life_plan.db-livetest-*`, `writer-fence-*`,
+`writer-owner-test/`). They are current versions, so the noncurrent-60-day
+lifecycle never expires them. Object Lock is GOVERNANCE with 7-day retention, so
+from 2026-12-24 they can be deleted (`s3 rm --recursive` per prefix, then the
+noncurrent versions expire in 60 days). Never touch `life_plan.db-reconciled-*`
+or `life_plan.db-west-*` that production may point at; check `status` first.

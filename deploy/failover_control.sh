@@ -11,6 +11,8 @@
 #
 # USAGE
 #   ./deploy/failover_control.sh status            # DNS, health, roles, digests, replica paths
+#   ./deploy/failover_control.sh enable-owner-record # one-time: turn on the writer owner record in both regions
+#   ./deploy/failover_control.sh owner             # show the owner record
 #   ./deploy/failover_control.sh standby-west      # one-time cutover: west becomes a read-only follower of east
 #   ./deploy/failover_control.sh hold-east         # east fails its health check and becomes read-only (traffic -> west)
 #   ./deploy/failover_control.sh promote-west      # west becomes the writer, on a NEW private prefix
@@ -67,6 +69,19 @@ _confirm() {
   read -r -p "Type EXACTLY '$1' to proceed: " ans
   [[ "$ans" == "$1" ]] || { echo "aborted."; exit 1; }
 }
+
+# Owner record (app/backend/writerowner.py), kept in west's DB bucket so it
+# survives the loss of east's region. Written BEFORE the role change it announces.
+# Needs python3 with boto3 (the operator's own).
+owner_cmd() { WRITER_RECORD_BUCKET="$WEST_DB" WRITER_RECORD_REGION=us-west-2 AWS_REGION=us-east-1 \
+  python3 "$(dirname "$0")/../app/backend/writerowner.py" "$@"; }
+owner_set() {  # owner_set E|W|N BUCKET PREFIX REGION
+  owner_cmd set --owner "$1" --bucket "$2" --prefix "$3" --region "$4"
+}
+owner_now() {  # prints E, W, N or NONE
+  owner_cmd show 2>/dev/null | python3 -c "import sys,json;print((json.load(sys.stdin) or {}).get('owner','NONE'))" 2>/dev/null || echo NONE
+}
+owner_enabled() { [ "$(west_env WRITER_RECORD_BUCKET)" != "None" ]; }
 
 _env() {  # _env SERVICE_ARN REGION KEY  -> value, or "None"
   aws apprunner describe-service --service-arn "$1" --region "$2" \
@@ -128,6 +143,23 @@ case "$cmd" in
     echo "Verify: west /api/health shows db_role=standby."
     ;;
 
+  owner)
+    owner_cmd show
+    ;;
+
+  enable-owner-record)
+    # Turn on the writer owner record. West first (it is a standby, so this is
+    # inert there), then east, whose boot gate creates the record (owner=E,
+    # version 1, its own data location). Run only with an image that has
+    # writerowner.py on both regions.
+    echo "Sets WRITER_RECORD_BUCKET=$WEST_DB, WRITER_RECORD_REGION=us-west-2 and WRITER_ID on both"
+    echo "services. Each redeploys once. East then creates the record at boot."
+    _confirm "ENABLE-OWNER-RECORD"
+    set_west_env WRITER_RECORD_BUCKET="$WEST_DB" WRITER_RECORD_REGION=us-west-2 WRITER_ID=W
+    set_east_env WRITER_RECORD_BUCKET="$WEST_DB" WRITER_RECORD_REGION=us-west-2 WRITER_ID=E
+    owner_cmd show
+    ;;
+
   hold-east)
     # Take east out of service without touching DNS: its health check fails
     # (Route 53 sends traffic to west) and it stops writing (DB_ROLE=standby,
@@ -143,6 +175,8 @@ case "$cmd" in
   promote-west)
     # Make west the writer. Only after east is DOWN or held: two writers is
     # exactly the hazard this design removes.
+    # With the owner record, a healthy east is not a blocker for a real outage:
+    # east fences itself within the lease. We still refuse while east is serving.
     if [ "$(east_env HEALTH_FORCE_FAIL)" != "1" ] && curl -s -m 8 "$SITE/api/health" | grep -q '"region":"us-east-1"'; then
       echo "east is healthy and serving. Run hold-east first (or confirm east is really down)." >&2
       exit 2
@@ -168,6 +202,12 @@ case "$cmd" in
     else
       seed_url="s3://$follow_bucket/$follow_path?region=us-east-1"
     fi
+    # Owner record FIRST, then the deploy: from this moment a returning east
+    # boots as a follower and a running east refuses commits. (Order matters; the
+    # model in deploy/design/owner_model.py fails if it is reversed.)
+    if owner_enabled; then
+      owner_set W "$WEST_DB" "$private" us-west-2
+    fi
     set_west_env DB_ROLE=primary DB_REPLICA_BUCKET="$WEST_DB" \
       LITESTREAM_REPLICA_REGION=us-west-2 LITESTREAM_REPLICA_PATH="$private" \
       DB_SEED_REPLICA_URL="$seed_url" \
@@ -181,11 +221,16 @@ case "$cmd" in
     # during App Runner's switch; its writes land in that prefix and the new
     # standby applies them. After this, west's data cannot change.
     [ "$(west_env DB_ROLE)" = "primary" ] || { echo "west is not primary; nothing to freeze." >&2; exit 2; }
-    [ "$(east_env HEALTH_FORCE_FAIL)" = "1" ] || { echo "east is not held; run hold-east first." >&2; exit 2; }
+    if [ "$(east_env HEALTH_FORCE_FAIL)" != "1" ] && ! { owner_enabled && [ "$(owner_now)" = "W" ]; }; then
+      echo "east is neither held nor demoted by the owner record; run hold-east first." >&2; exit 2
+    fi
     private="$(west_env LITESTREAM_REPLICA_PATH)"
     echo "West becomes READ-ONLY, following s3://$WEST_DB/$private/. The site is"
     echo "read-only from now until release-east finishes."
     _confirm "FREEZE-WEST"
+    if owner_enabled; then
+      owner_set N "$WEST_DB" "$private" us-west-2   # nobody owns writes until release-east
+    fi
     set_west_env DB_ROLE=standby DB_REPLICA_BUCKET="$WEST_DB" \
       LITESTREAM_REPLICA_REGION=us-west-2 LITESTREAM_REPLICA_PATH="$private" DB_SEED_REPLICA_URL=
     echo "Next: reconcile-to-east."
@@ -259,6 +304,11 @@ case "$cmd" in
     echo "East becomes the writer on $(east_env LITESTREAM_REPLICA_PATH) and passes its health"
     echo "check; traffic returns to east within ~2 minutes. Then run demote-west."
     _confirm "RELEASE-EAST"
+    if owner_enabled; then
+      east_prefix="$(east_env LITESTREAM_REPLICA_PATH)"; [ "$east_prefix" = "None" ] && east_prefix="life_plan.db"
+      [ "$(owner_now)" = "N" ] || { echo "owner record is not N (nobody); freeze-west first." >&2; exit 2; }
+      owner_set E "$EAST_DB" "$east_prefix" us-east-1   # the all-clear
+    fi
     set_east_env HEALTH_FORCE_FAIL= DB_ROLE= LITESTREAM_REPLICA_REGION=
     wait_for_site "us-east-1 primary"
     echo "Next: demote-west."

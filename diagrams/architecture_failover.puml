@@ -1,39 +1,55 @@
 @startuml architecture_failover
 !include _style.puml
 
-title Regional Failover & Fail-back (Route 53 health-checked)
+title Regional failover and fail-back (owner record + Route 53)
 
 participant "Browser" as b
 participant "Route 53\nfailover record" as dns
-participant "us-east-1\nPRIMARY" as east
-participant "us-west-2\nSTANDBY" as west
+participant "us-east-1\n(normally the writer)" as east
+participant "Owner record\n(west DB bucket)" as rec
+participant "us-west-2\n(normally standby)" as west
+actor "Operator" as op
 
-== Steady state ==
-b -> dns : resolve domain
-dns -> east : health check /api/health = 200
-b -> east : all traffic (writes here)
-east -> west : S3 CRR + Litestream WAL (continuous)
+== Steady state (owner = E) ==
+b -> dns : resolve the site
+dns -> east : health check on east's own host
+b -> east : all reads and writes
+east -> east : Litestream replicates to east's DB bucket
+west -> east : follows east's replica (read-only, ~15 s)
+east -> rec : background re-read every 1 s
 
-== Primary fails ==
-east -> dns : /api/health stops returning 200
-note over dns : ~3 failed checks (~90s)\nmark PRIMARY unhealthy
-dns -> west : promote SECONDARY
-b -> west : traffic now served by west\n(Litestream has the replicated data)
-note over b : RegionFailoverBanner shows\nduring the DNS gap, then clears
+== East fails ==
+east -[#red]x dns : /api/health stops answering
+note over dns : 3 failed checks at 30 s\nmeasured 139 s to switch
+dns -> west : traffic to west (still read-only: writes 503)
+op -> rec : promote-west writes owner = W\n(BEFORE deploying west)
+op -> west : promote-west deploys west as writer\nseeded from its copy of east's data
+west -> west : gate waits 25 s (drain), then commits
+b -> west : reads and writes
 
-== Recovery / fail-back (GATED — manual) ==
-east -> dns : /api/health healthy again
-note over dns #FDECEC : ⚠ Auto-return to east would\nDISCARD writes made on west\n(CRR is east→west ONLY)
-note over west, east #FDECEC : If west took writes during the outage:\nHOLD east, reconcile west→east\n(deploy/failover_control.sh), THEN release
-dns -> east : traffic back to primary\n(only after reconcile, or if no west writes)
+== East comes back by itself ==
+east -> rec : boot gate reads the record first
+rec --> east : owner = W
+east -> east : boots READ-ONLY, follows west's data
+east -> dns : /api/health = 503 "not_owner"
+note over dns : site stays on west.\nThis was the 2026-12-17 split brain.
+
+== Fail-back (operator, the "all clear") ==
+op -> rec : freeze-west writes owner = N (nobody)
+west -> west : refuses writes (site read-only)
+op -> east : reconcile-to-east copies west's data\nto a NEW east prefix
+op -> rec : release-east writes owner = E
+op -> east : release-east deploys east as writer
+east -> dns : /api/health = 200
+dns -> east : traffic back to east
+op -> west : demote-west: west follows east again
 
 legend bottom
-  Active/passive, single-writer SQLite — exactly one region writes at a time.
-  Drill trigger: flip the primary health-check path to /api/profiles/ (401).
-  Forward failover (east→west) VERIFIED 2026-10-27 (+ on the recreated
-  Object-Lock buckets 2026-10-31). FAIL-BACK is gated/manual: CRR is one-way
-  (east→west), so west's outage-window writes have no automatic path back —
-  "no data divergence" on auto-fail-back is UNVERIFIED. See PHASE2_FAILOVER.md.
+  Active/passive, single writer. The owner record says who may write; the write
+  fence stops two containers in ONE region writing at once.
+  A writer that cannot read the record keeps writing for a 20 s lease, then refuses.
+  Status of each step: deploy/failover/TESTING.md.
+  Owner record: built and tested locally on real S3, NOT DEPLOYED (2026-12-17).
 end legend
 
 @enduml

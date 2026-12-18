@@ -1,0 +1,40 @@
+@startuml failover_states
+!include _style.puml
+
+title Who may write: states of the owner record
+
+state "E owns\neast writes, west follows east" as E #EAF7EE
+state "W owns\nwest writes; east, if up, follows west" as W #FFF8E0
+state "N (nobody)\nsite read-only, data being copied" as N #FDECEC
+
+[*] --> E : first boot of east creates\nthe record (version 1)
+E --> W : promote-west\n(record written BEFORE west deploys)
+W --> N : freeze-west
+N --> E : release-east\n(the "all clear", after reconcile-to-east)
+
+note right of E
+  East: writer, healthy (200).
+  West: read-only follower of east.
+end note
+
+note right of W
+  West: writer after a 25 s drain.
+  East returning: read-only follower
+  of west, /api/health 503 so
+  Route 53 keeps the site on west.
+end note
+
+note right of N
+  Both regions refuse writes.
+  reconcile-to-east copies west's
+  data to a new east prefix.
+end note
+
+note as R
+  Every change: S3 conditional put (If-Match), version + 1.
+  A running writer whose record changes is fenced for good
+  (it must restart and restore). If the record can't be read:
+  20 s lease, then refuse. Never "unreadable means I own it".
+end note
+
+@enduml

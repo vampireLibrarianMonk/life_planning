@@ -78,7 +78,7 @@ rest of this document assumes it.
 | Primary region | `us-east-1` (active) |
 | Standby region | `us-west-2` (warm) |
 | Compute | AWS App Runner (one service per region) — no ALB, no CloudFront |
-| Failover | Route 53 health-checked DNS failover on `/health` |
+| Failover | Route 53 health-checked DNS failover on `/api/health`, manual promotion; see `failover/STRATEGY.md` |
 | RTO | ~90–150 seconds (automated, no human action) |
 | RPO | ~5 seconds (Litestream WAL streaming) |
 | Edge security | AWS WAF attached directly to each App Runner service |
@@ -112,9 +112,11 @@ The app keeps SQLite — **no migration to Aurora/DynamoDB**. Instead:
    local files would become broken links after any failover.
 3. **S3 Cross-Region Replication (CRR)** copies both buckets from `us-east-1`
    to `us-west-2`.
-4. **Warm standby replay.** The standby App Runner service runs Litestream in
-   **continuous replay** mode (not restore-on-failover), so its SQLite replica
-   is always current and ready to be promoted to writer on failover.
+4. **Read-only standby.** The standby follows the primary's replica with
+   `litestream restore -f` and refuses writes until an operator promotes it.
+   (The original plan said "continuous replay"; until 2026-12-13 west actually
+   restored once at boot and then wrote its own replica. See
+   `failover/STRATEGY.md` for the current design.)
 
 Because the writer is single (SQLite), the design is deliberately **active/
 passive**. Active/active was rejected by all three reviewers: it would require

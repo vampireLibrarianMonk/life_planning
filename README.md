@@ -20,8 +20,11 @@ Instead of a generic chore chart or a college fund spreadsheet, this is a full n
 
 The app ships as a single Docker image (FastAPI serving the built React SPA
 same-origin) on AWS App Runner, deployed dual-region (us-east-1 primary /
-us-west-2 warm standby) with Route 53 health-checked failover, AWS WAF in both
-regions, and a KMS multi-region key for encryption at rest.
+us-west-2 read-only standby) with Route 53 health-checked failover, AWS WAF in
+both regions, and a KMS multi-region key for encryption at rest. Only one region
+writes at a time; the failover design is in
+[`deploy/failover/STRATEGY.md`](deploy/failover/STRATEGY.md) and its test record
+in [`deploy/failover/TESTING.md`](deploy/failover/TESTING.md).
 
 ![Dual-region deployment](diagrams/architecture_deployment.png)
 
@@ -419,7 +422,9 @@ life_plan/
 │   ├── poster_*.puml                # Pillar-pair posters shown in Overview
 │   ├── architecture_deployment.puml # Dual-region AWS deployment
 │   ├── architecture_auth.puml       # Login, session cookie, authorization
-│   └── architecture_failover.puml   # Regional failover + gated fail-back
+│   ├── architecture_failover.puml   # Regional failover + gated fail-back
+│   ├── failover_states.puml         # Owner record states (who may write)
+│   └── failover_guards.puml         # Write fence vs. owner record
 └── app/
     ├── backend/
     │   ├── main.py                  # FastAPI entry point

@@ -162,4 +162,5 @@ def public_summary() -> dict:
         "region": AWS_REGION if IS_AWS else None,
         "db_role": dbrole.current_role(),
         "write_fence": __import__("writefence").FENCE.status(),
+        "writer_owner": __import__("writerowner").OWNER.status(),
     }

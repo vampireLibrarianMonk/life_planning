@@ -114,3 +114,67 @@ Build, then break it on purpose. Each must pass before production.
    east **unheld**. Pass: east comes back as follower, the site stays on west, 0
    acknowledged writes lost; then `release-east` and Route 53 returns on its own.
 6. Mutation-check every guard in the new code, as with the fence.
+
+## Built and tested 2026-12-17 (branch `feat/writer-owner-build`)
+
+`app/backend/writerowner.py`, wired into `entrypoint.sh` (gate before restore),
+`main.py` (startup, commit hook, 503 handler, `/api/health`) and
+`deploy/failover_control.sh` (`enable-owner-record`, `owner`; `promote-west`
+writes W before deploying, `freeze-west` writes N, `release-east` writes E).
+**Not deployed.** Production has no record and no `WRITER_*` settings.
+
+### Live tests (real S3 scratch prefixes, local containers, real image)
+
+| Test | Result |
+|---|---|
+| East first boot creates the record (owner E, v1), serves writes | pass |
+| Record flips to W while east writes: east refuses | first 503 **2.0 to 2.4 s** after the flip (3 runs), nothing accepted after |
+| **East returns while W owns** | boots as a **read-only follower of west's prefix**, `/api/health` 503 `not_owner`, write 503, serves west's data |
+| Full fail-back: N (west fences itself), copy west to a new east prefix, E (the all-clear) | east boots as owner after a 22 s drain, healthy, has all of west's writes, none of the refused ones; old west stays 503 |
+| **Blind east** (all S3 cut) | refuses writes from ~5 s; health 503 from ~15 s (lease); **recovers by itself** within 2 s of reconnect; 0 HTTP 500 |
+| Blind east at boot (record unreadable) | gate waits, then exits 77; the app never starts |
+| **Frozen east** (`docker pause` 30 s across the flip) | first write after unpause refused (0.05 s), nothing landed |
+| Overlap under load, 3 runs | 44 to 46 acked by east, **0 lost** on west |
+| Blind-to-record east still writing its own data, drain 25 s | 76 acked, **0 lost** |
+| **Same with drain 0 s** | **27 lost**: the drain is required, as the model said |
+| West deployed before the record (model mutant M1) | **22 lost**: the order is required |
+
+### Bugs the live tests found (all fixed, with tests)
+
+1. **HTTP 500 "database is locked" on a dead network.** Both guards read S3
+   inside `before_commit`, where SQLite's write lock is already held. With boto3's
+   default retries each read took about a minute, so every request queued behind
+   it failed with a 500. Both the new guard and the existing write fence now read
+   S3 in a background thread; the commit path only checks the answer's age. The
+   S3 clients use 3 s timeouts and one attempt.
+2. **`datetime.UTC` on Python 3.10.** The operator CLI runs on the workstation's
+   `python3` (3.10). Ruff's py312 rule rewrote my first workaround back to the
+   failing import; the module now defines `UTC = timezone(timedelta(0))`.
+3. **Test-harness errors I made and caught** (no product impact): a gate test
+   that hung on a frozen clock, an exec probe that printed nothing without
+   `docker exec -i`, `pkill -f` killing my own shell, and a "blind" test that only
+   blinded the record bucket by name and so never exercised the lease.
+
+### Unit tests and mutation checks
+
+30 tests in `tests/test_writerowner.py`, 13 in `tests/test_writefence.py`; full
+backend suite passes. 25 mutants of `writerowner.py` and 5 of the fence's
+background mode: every one fails at least one test.
+
+### Still not proven
+
+- A real us-east-1 outage (the drill pauses App Runner; the network-cut test is
+  local Docker).
+- App Runner's own behaviour with a 503 `/api/health` on the follower: Route 53
+  uses `/api/health`, App Runner uses `/api/alive` (200), so App Runner should not
+  roll back. To be confirmed in the production drill.
+
+### Cost of running it
+
+The commit path makes no S3 calls. Each writer's background thread reads the
+record and the fence generation once a second: 2 x 86,400 GETs a day per writer,
+about $0.07 a day ($2 a month) at $0.0004 per 1,000 GETs, plus KMS (Bucket Key on,
+so few calls; to measure after deploy). The standby makes none. **Before deploy,
+consider 5 s intervals** (about $0.40 a month); the fence's refusal after a newer
+claim would then take up to 5 s instead of 1 s. Lease 20 s and drain 25 s are
+unaffected.

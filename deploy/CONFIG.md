@@ -49,6 +49,17 @@ These are independent of `DEPLOY_MODE`. Defaults come from the code.
 | `WRITE_FENCE_CHECK_SECONDS` | `1.0` | How long a writer trusts its last fence check before re-reading S3. |
 | `WRITE_FENCE_DRAIN_SECONDS` | `5` | Entrypoint wait between claiming the fence and restoring, so an older container's last commits reach the replica. Must exceed CHECK_SECONDS plus Litestream's 1 s sync. |
 | `WRITE_FENCE_CLAIM_FILE` | `<backend>/.writer-generation` | Where the entrypoint records the claimed generation for the app. |
+| `WRITE_FENCE_STALE_SECONDS` | `5` | The fence refuses commits once its background check has not succeeded for this long. |
+| `WRITER_RECORD_BUCKET` | (unset) | Bucket holding the owner record (west's DB bucket). Unset: owner record off. Set by `failover_control.sh enable-owner-record`. |
+| `WRITER_RECORD_REGION` | (unset) | Region of that bucket (`us-west-2`). |
+| `WRITER_RECORD_KEY` | `writer-owner/owner.json` | Object key of the record. |
+| `WRITER_ID` | from `AWS_REGION` | `E` or `W`. |
+| `WRITER_OWNER` | `1` | `0` turns the owner record off on one service (deliberate operator escape hatch). |
+| `WRITER_CHECK_SECONDS` | `1.0` | Background re-read interval. |
+| `WRITER_LEASE_SECONDS` | `20` | A writer that cannot read the record refuses commits after this long. |
+| `WRITER_DRAIN_SECONDS` | `25` | Wait after a takeover before the new owner commits. Must exceed the lease plus one check plus Litestream's 1 s sync. |
+| `WRITER_GATE_WAIT_SECONDS` | `120` | How long the boot gate retries an unreadable record before the container exits. |
+| `WRITER_DEMOTED` | (set by the gate) | `1` when a writer booted as a follower; `/api/health` then returns 503. |
 | `ADMIN_FORCE_SYNC` | (unset) | `1` re-syncs the admin password from the secret at boot. |
 
 Production (both regions) sets: `ADMIN_SECRET_ARN`, `AWS_REGION`,

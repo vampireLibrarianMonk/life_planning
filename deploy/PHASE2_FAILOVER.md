@@ -1,5 +1,12 @@
 # Phase 2 — Dual-Region Failover (us-east-1 primary → us-west-2 standby)
 
+> **Current strategy:** [`failover/STRATEGY.md`](failover/STRATEGY.md).
+> **What has been tested and its status:** [`failover/TESTING.md`](failover/TESTING.md).
+> This file is the history of building the second region (October to December
+> 2026). Several statements below describe designs that have since been
+> replaced, including the fail-back runbook and the drill results. Where they
+> disagree, the two files above are right.
+
 Extends the live single-region deployment (see `DEPLOYMENT_STEPS.md`) to an
 active/passive two-region setup with automated Route 53 failover. Decided:
 **Option 1 — one KMS multi-region key** (re-encrypt the small existing dataset),

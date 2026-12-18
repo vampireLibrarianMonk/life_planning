@@ -37,6 +37,19 @@ if [ -z "$DB_REPLICA_BUCKET" ]; then
   exec uvicorn main:app --host 0.0.0.0 --port 8000
 fi
 
+# Writer owner record (writerowner.py): before restoring ANYTHING, ask who owns
+# writes. If this region is not the owner (for example east returning after west
+# was promoted), boot as a read-only follower of the owner's data instead. The
+# gate prints `export` lines that change DB_ROLE and the replica location; if the
+# record can't be read it waits, then fails, and never guesses "I am primary".
+if [ "$ROLE" = "primary" ] && [ -n "${WRITER_RECORD_BUCKET:-}" ] && [ "${WRITER_OWNER:-1}" != "0" ]; then
+  GATE_OUT="$(python -m writerowner gate)" || { echo "[entrypoint] FATAL: owner gate refused to start a writer"; exit 77; }
+  eval "$GATE_OUT"
+  ROLE="${DB_ROLE:-primary}"
+  LITESTREAM_REPLICA_REGION="${LITESTREAM_REPLICA_REGION:-$AWS_REGION}"
+  export LITESTREAM_REPLICA_REGION
+fi
+
 # A restore that is incomplete or interrupted must not be served. Verify the
 # file with SQLite itself and fail the container (so App Runner rolls back and
 # the deploy shows as failed) instead of booting on a bad database.

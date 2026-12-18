@@ -699,6 +699,12 @@ def send_draft(
         db.flush()
         job = OutboxJob(message_id=msg.id, state="pending")
         db.add(job)
+        # Commit the claim BEFORE the mail leaves. If this server may not write
+        # (fenced during a deploy, or not the owner region), this commit raises
+        # and nothing is sent. Committing only after sending, as before, meant a
+        # refused commit rolled back the idempotency key of mail SES had already
+        # accepted, so a retry sent it again (reproduced 2026-12-18, Drill C).
+        db.commit()
         try:
             result = sender.send(m.address, d.subject or "", text)
         except Exception as e:  # noqa: BLE001 - honest failure per recipient
@@ -718,6 +724,9 @@ def send_draft(
         msg.status_updated_at = msg.sent_at
         job.state = "done"
         job.attempts = 1
+        # If this commit is refused (write access lost after the mail left), the
+        # claim committed above keeps the idempotency key, so a retry skips this
+        # recipient. The row stays "queued", its job "pending", for reconciliation.
         results.append(msg)
     d.status = "sent"
     db.commit()

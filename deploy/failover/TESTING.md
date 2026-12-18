@@ -4,7 +4,7 @@ The record of every failover test, newest design first. The strategy itself is
 in [`STRATEGY.md`](STRATEGY.md). Detailed write-ups of each drill stay in
 `next_steps/02_backlog.md`. This file is the index and the scoreboard.
 
-Last updated: 2026-12-18.
+Last updated: 2026-12-18 (Drills B to D).
 
 **Status words used here**
 
@@ -42,9 +42,9 @@ harness wrote through the public site, logged every write the site confirmed
 | S15 | West deployed before the record is written (wrong order) | **FAIL (live), on purpose** | 2026-12-17 | 22 lost. Shows the order in `promote-west` matters; the tool writes the record first. |
 | S16 | **Owner record in production: unplanned loss of east, east returns unheld, fail-back** | **PASS (prod)** | 2026-12-18 | **0 lost of 375.** East returned as a read-only follower of west (`not_owner`, 503) and the site **stayed on west for the full 6 min watched**. Fail-back with east never held: record W → N → E. Section 7. |
 | S17 | Real loss of the us-east-1 region (S3 and App Runner API unreachable) | **NOT RUN** | | Can't be done safely in this account; S11 and S12 are the closest substitutes |
-| S18 | Sessions and password changes across regions (Drill B) | **NOT RUN** | | Planned in the backlog |
-| S19 | Email during failover (Drill C) | **NOT RUN** | | Known gap: events only reach us-east-1 |
-| S20 | What the user sees during a switch (Drill D) | **NOT RUN** | | Known gap: no 503 handling in the front end |
+| S18 | Sessions and password changes across regions (Drill B) | **PASS (live)**, 1 accepted gap | 2026-12-18 | A session from east works on west. After a password change on east, west accepted the **old password and old session for 6 to 11 s** (the follow interval), then refused both. Restart does not reset a changed password. **Logout on the standby does not revoke the token** (a copy kept working in both regions): accepted, documented. |
+| S19 | Email during failover (Drill C) | **FAIL (unit) → fixed**; events gap open | 2026-12-18 | **Duplicate send reproduced**: a refused commit after SES accepted the mail rolled back its idempotency key and the retry mailed the recipient again. Fixed by committing before sending (2 tests, mutation-checked). Delivery events still reach only us-east-1 (status display only: SES's own bounce and complaint suppression is on in both regions). |
+| S20 | What the user sees during a switch (Drill D) | **FAIL (live) → fixed** | 2026-12-18 | Browser test against a real standby: the save got 503, **the form closed and nothing was shown**; 45 of 63 write helpers ignore errors. Now every refused write shows "switching servers... NOT saved", and the four entry forms keep the typed text. |
 
 ## 2. Automated tests and proofs
 
@@ -67,7 +67,7 @@ guard whose removal no test notices does not count as tested.
    stays on west, 0 lost, then `release-east` moves the site back.
 2. Choose the background check interval (1 s at about $1 a month per guard, or 5 s
    at about $0.20, with a superseded container taking up to 5 s to stop).
-3. Drills B to D (S18 to S20).
+3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; fixes in PR (front end, email). Remaining from them: send SES events from us-west-2 too (an event destination there, and an events path the standby accepts), and decide on standby logout revocation.
 4. Delete the test data in the DB buckets after 2026-12-24.
 
 ## 4. Defects found by testing
@@ -89,6 +89,10 @@ Every one of these was found by a test, not by a user.
 | 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | fixed, verified in prod (S16) |
 | 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | deployed 2026-12-18 |
 | 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | fixed |
+| 2026-12-18 | **A save during a switch silently disappeared** (form closed, no message; 45 of 63 write helpers ignore errors) | S20 | Global 503 toast; entry forms keep their text | fixed, not deployed |
+| 2026-12-18 | **Email could be sent twice** if write access was lost after SES accepted it | S19 | Commit the send claim before calling SES | fixed, not deployed |
+| 2026-12-18 | West accepts the old password for up to the follow interval (11 s seen) after a change on east | S18 | Accepted: bounded by the 15 s follow; documented | accepted |
+| 2026-12-18 | Logout on the standby does not revoke the token in either region | S18 | Accepted for now; documented | accepted |
 | 2026-12-18 | During fail-back the site sat on east-as-follower for about 2 min (both regions failing health; Route 53 then serves the primary) | S16 | None needed: both refuse writes in that window, nothing lost. Documented. | by design |
 | 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold (PR #37) | fixed |
 

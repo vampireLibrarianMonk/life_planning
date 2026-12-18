@@ -636,13 +636,17 @@ function AddObjective({ profileId, ageBand, domainKey, onAdded }) {
   const [title, setTitle] = useState('')
   const add = async () => {
     if (!title.trim()) return
-    await createEntry(profileId, {
-      pillar: 'education',
-      is_milestone: 1,
-      age_band: ageBand,
-      category: `child_development:${domainKey}`,
-      title: title.trim(),
-    })
+    try {
+      await createEntry(profileId, {
+        pillar: 'education',
+        is_milestone: 1,
+        age_band: ageBand,
+        category: `child_development:${domainKey}`,
+        title: title.trim(),
+      })
+    } catch {
+      return // not saved (the toast says why): keep the text
+    }
     setTitle('')
     setOpen(false)
     onAdded()

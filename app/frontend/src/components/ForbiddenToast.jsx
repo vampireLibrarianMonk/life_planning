@@ -7,35 +7,46 @@ import { isReadonly } from '../services/auth'
  * actual role: a real readonly user is told it's read-only; any other 403
  * (e.g. an expired session) gets an accurate "sign in again" message instead
  * of a misleading "read-only" claim.
+ *
+ * Also listens for `api-unavailable` (a write answered 503: the site is
+ * switching regions or is the read-only standby). That message stays up longer
+ * and says the change was NOT saved, so the user knows to try again.
  */
 export default function ForbiddenToast() {
   const [visible, setVisible] = useState(false)
   const [readonly, setReadonly] = useState(false)
   const [expired, setExpired] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
 
   useEffect(() => {
     let timer
-    const show = (isExpired) => {
+    const show = (isExpired, isUnavailable = false) => {
       setExpired(isExpired)
+      setUnavailable(isUnavailable)
       setReadonly(isReadonly())
       setVisible(true)
       clearTimeout(timer)
-      timer = setTimeout(() => setVisible(false), 4000)
+      timer = setTimeout(() => setVisible(false), isUnavailable ? 9000 : 4000)
     }
     const onForbidden = () => show(false)
     const onUnauthorized = () => show(true)
+    const onUnavailable = () => show(false, true)
     window.addEventListener('api-forbidden', onForbidden)
     window.addEventListener('api-unauthorized', onUnauthorized)
+    window.addEventListener('api-unavailable', onUnavailable)
     return () => {
       window.removeEventListener('api-forbidden', onForbidden)
       window.removeEventListener('api-unauthorized', onUnauthorized)
+      window.removeEventListener('api-unavailable', onUnavailable)
       clearTimeout(timer)
     }
   }, [])
 
   if (!visible) return null
 
-  const message = expired
+  const message = unavailable
+    ? '🔄 The site is switching servers and is read-only for a few minutes. Your change was NOT saved; please try again shortly.'
+    : expired
     ? '⏳ Your session has expired — please sign in again.'
     : readonly
       ? '👁️ Read-only mode — that change wasn’t saved.'

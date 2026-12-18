@@ -199,15 +199,19 @@ export default function Profile() {
   const handleAddEntry = async (e) => {
     e.preventDefault()
     if (!formTitle.trim()) return
-    await createEntry(id, {
-      pillar: activePillar,
-      title: formTitle.trim(),
-      content: formContent.trim() || null,
-      age_band: formAgeBand || null,
-      category: formAgeBand ? ({'0-2':'Foundation','2-3':'Foundation','3-5':'Foundation','6-12':'Exploration','13-18':'Formation','18-25':'Launch','25-35':'Stewardship'}[formAgeBand] || null) : null,
-      entry_type: 'milestone',
-      is_milestone: 1,
-    })
+    try {
+      await createEntry(id, {
+        pillar: activePillar,
+        title: formTitle.trim(),
+        content: formContent.trim() || null,
+        age_band: formAgeBand || null,
+        category: formAgeBand ? ({'0-2':'Foundation','2-3':'Foundation','3-5':'Foundation','6-12':'Exploration','13-18':'Formation','18-25':'Launch','25-35':'Stewardship'}[formAgeBand] || null) : null,
+        entry_type: 'milestone',
+        is_milestone: 1,
+      })
+    } catch {
+      return // not saved: keep the form open with the user's text
+    }
     setFormTitle(''); setFormContent(''); setFormAgeBand(''); setShowForm(false)
     loadEntries(); loadCounts()
   }
@@ -241,14 +245,19 @@ export default function Profile() {
     e.preventDefault()
     if (!eventTitle.trim()) return
     // Create the event entry
-    const entry = await createEntry(id, {
-      pillar: activePillar,
-      title: eventTitle.trim(),
-      content: eventContent.trim() || null,
-      age_band: eventAgeBand || null,
-      category: eventAgeBand ? ({'0-2':'Foundation','2-3':'Foundation','3-5':'Foundation','6-12':'Exploration','13-18':'Formation','18-25':'Launch','25-35':'Stewardship'}[eventAgeBand] || null) : null,
-      is_milestone: 0,
-    })
+    let entry
+    try {
+      entry = await createEntry(id, {
+        pillar: activePillar,
+        title: eventTitle.trim(),
+        content: eventContent.trim() || null,
+        age_band: eventAgeBand || null,
+        category: eventAgeBand ? ({'0-2':'Foundation','2-3':'Foundation','3-5':'Foundation','6-12':'Exploration','13-18':'Formation','18-25':'Launch','25-35':'Stewardship'}[eventAgeBand] || null) : null,
+        is_milestone: 0,
+      })
+    } catch {
+      return // not saved: keep the form, attach nothing, complete no milestone
+    }
     // Upload files if any
     if (eventFiles.length > 0 && entry && entry.id) {
       await uploadAttachments(id, entry.id, eventFiles)
@@ -286,17 +295,21 @@ export default function Profile() {
     e.preventDefault()
     if (!subTitle.trim()) return
     const parent = entries.find(en => en.id === parentId)
-    await createEntry(id, {
-      pillar: activePillar,
-      parent_id: parentId,
-      entry_type: subType,
-      title: subTitle.trim(),
-      content: subContent.trim() || null,
-      age_band: parent?.age_band || null,
-      is_milestone: 0,
-    })
-    const kids = await fetchChildren(id, parentId)
-    setChildrenMap(prev => ({ ...prev, [parentId]: Array.isArray(kids) ? kids : [] }))
+    try {
+      await createEntry(id, {
+        pillar: activePillar,
+        parent_id: parentId,
+        entry_type: subType,
+        title: subTitle.trim(),
+        content: subContent.trim() || null,
+        age_band: parent?.age_band || null,
+        is_milestone: 0,
+      })
+      const kids = await fetchChildren(id, parentId)
+      setChildrenMap(prev => ({ ...prev, [parentId]: Array.isArray(kids) ? kids : [] }))
+    } catch {
+      return // not saved: keep the note text
+    }
     setSubTitle(''); setSubContent(''); setSubFormParent(null); setSubType('note')
     loadCounts()
   }

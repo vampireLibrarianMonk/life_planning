@@ -16,6 +16,16 @@ if (typeof window !== 'undefined' && !window.__api403Patched) {
         if (res.status === 401 && !url.includes('/api/auth/')) {
           window.dispatchEvent(new CustomEvent('api-unauthorized'))
         }
+        // 503 on a write = the site is read-only for now (failover, a standby
+        // region, or a server being replaced). Most write helpers below never
+        // check res.ok, so without this the save silently did nothing.
+        const method = (merged.method || 'GET').toUpperCase()
+        if (res.status === 503 && method !== 'GET') {
+          const retry = parseInt(res.headers.get('Retry-After') || '', 10)
+          window.dispatchEvent(
+            new CustomEvent('api-unavailable', { detail: { retryAfter: Number.isFinite(retry) ? retry : null } }),
+          )
+        }
       }
     } catch {
       /* never let the interceptor break a request */
@@ -72,6 +82,9 @@ export async function createEntry(profileId, entry) {
     headers: headers(),
     body: JSON.stringify(entry),
   })
+  // Throw on failure so callers keep the user's text and don't act on an error
+  // body as if it were the saved entry (the toast explains what happened).
+  if (!res.ok) throw new Error(`save failed (${res.status})`)
   return res.json()
 }
 

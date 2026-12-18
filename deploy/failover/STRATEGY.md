@@ -98,6 +98,15 @@ primary and Route 53 sent the site back to it. Twelve writes were lost.
   other way round, a live test lost 22 writes.
 - Code: `app/backend/writerowner.py`. Settings: `WRITER_*` in `deploy/CONFIG.md`.
 
+### 3.4 What users and email see when a write is refused
+
+- **Browser:** any write answered 503 shows "The site is switching servers and is
+  read-only for a few minutes. Your change was NOT saved", and the milestone,
+  event, note and objective forms keep what was typed (S20).
+- **Email Center:** the send is recorded before the mail is handed to SES. A
+  server that may not write refuses before anything is sent, and a retry after
+  losing write access mid-send never mails the same person twice (S19).
+
 ### 3.3 Both guards: never wait on the network inside a save
 
 The guards read S3 in a background thread. The save itself only checks how old
@@ -179,9 +188,12 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 - No real loss of the us-east-1 region has been tested. Drills pause App Runner
   or force the health check to fail, which leaves east's S3 and control plane up.
 - Email during failover: SES events go only to us-east-1, and the standby refuses
-  the events endpoint. Mail sent from a promoted west gets no delivery status.
-- The front end has no handling for 503 or `Retry-After` during a switch.
-- Logout on the standby skips token revocation.
+  the events endpoint, so mail sent from a promoted west shows no delivery status.
+  Safety is not affected: SES's own bounce and complaint suppression is on in
+  both regions.
+- Logout on the standby does not revoke the token in either region (S18).
+- After a password change, the standby accepts the old password for up to its
+  follow interval (15 s).
 
 ## 9. Decision log
 
@@ -202,4 +214,5 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 | 2026-12-17 | Guards read S3 off the commit path | A dead network turned every request into HTTP 500 |
 | 2026-12-17 | `reconcile-to-east` accepts record N instead of a held east | In a real outage east can't be held |
 | 2026-12-18 | Owner record deployed and enabled; checks stay at 1 s | Owner did not ask for 5 s; 1 s keeps a superseded container's window short |
+| 2026-12-18 | Writes refused during a switch must be visible and must not duplicate email | Drills C and D reproduced both |
 | 2026-12-18 | A returning east no longer needs a manual hold | S16 passed in production: east returned as a follower, site stayed on west, 0 lost |

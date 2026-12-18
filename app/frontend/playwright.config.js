@@ -48,7 +48,13 @@ export default defineConfig({
   },
   projects: [
     // Desktop runs EVERY spec (walkthrough, a11y, child-dev, device eval).
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    // drill_d_readonly needs a READ-ONLY server, so it runs only when
+    // LP_READONLY_DRILL=1 (see the spec header and deploy/failover/TESTING.md S20).
+    {
+      name: 'desktop',
+      testIgnore: process.env.LP_READONLY_DRILL ? undefined : /drill_d_readonly\.spec\.js/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Mobile/boundary projects run only the device evaluation, so the full
     // suites aren't multiplied across devices (and logins stay under the
     // backend's login throttle).

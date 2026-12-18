@@ -188,14 +188,14 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 
 - No real loss of the us-east-1 region has been tested. Drills pause App Runner
   or force the health check to fail, which leaves east's S3 and control plane up.
-- Email during failover: until `enable-email-events-west` runs, SES events go only
-  to us-east-1, so mail sent from a promoted west shows no delivery status. The
-  standby keeps refusing events (it can't write); the fix gives SNS the longest
-  retry window HTTPS allows (about 59 min) so events wait out a fail-back. Safety
-  is not affected either way: SES's own bounce and complaint suppression is on in
-  both regions.
-- Logout on the standby: fixed in code (recorded in S3, checked by every region),
-  not deployed yet.
+- Email during failover: since 2026-12-18 both regions' SES configuration sets
+  publish events to their own topic, both subscribed to the public endpoint with
+  about 59 minutes of retries, and the endpoint accepts only those two topics.
+  The standby still refuses events (it can't write); the retries carry them past a
+  fail-back. Not yet shown in a drill. Safety never depended on this: SES's own
+  bounce and complaint suppression is on in both regions.
+- Logout on the standby: deployed 2026-12-18 (recorded in S3, checked by every
+  region, applied to the database when a writer starts). Not yet shown in a drill.
 - After a password change, the standby accepts the old password for up to its
   follow interval (15 s).
 

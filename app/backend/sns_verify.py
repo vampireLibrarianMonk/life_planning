@@ -98,7 +98,14 @@ def verify_sns_signature(payload: dict, cert_fetch=None) -> None:
     if not _host_allowed(cert_url):
         raise SnsVerificationError("SigningCertURL host is not an allowed SNS endpoint")
     fetch = cert_fetch or _fetch
-    public_key = _load_public_key(fetch(cert_url))
+    try:
+        public_key = _load_public_key(fetch(cert_url))
+    except SnsVerificationError:
+        raise
+    except Exception as e:  # noqa: BLE001 - unfetchable or unparsable cert means reject
+        # Before 2026-12-18 this escaped as HTTP 500 (found by probing the live
+        # endpoint with a fake message). A 500 is also retryable for SNS.
+        raise SnsVerificationError("SigningCertURL could not be fetched or parsed") from e
     message = _string_to_sign(payload).encode()
     try:
         public_key.verify(

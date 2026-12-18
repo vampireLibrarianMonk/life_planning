@@ -4,7 +4,7 @@ The record of every failover test, newest design first. The strategy itself is
 in [`STRATEGY.md`](STRATEGY.md). Detailed write-ups of each drill stay in
 `next_steps/02_backlog.md`. This file is the index and the scoreboard.
 
-Last updated: 2026-12-18 (Drills B to D).
+Last updated: 2026-12-18 (Drills B to D, follow-ups built).
 
 **Status words used here**
 
@@ -67,7 +67,7 @@ guard whose removal no test notices does not count as tested.
    stays on west, 0 lost, then `release-east` moves the site back.
 2. Choose the background check interval (1 s at about $1 a month per guard, or 5 s
    at about $0.20, with a superseded container taking up to 5 s to stop).
-3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; fixes in PR (front end, email). Remaining from them: send SES events from us-west-2 too (an event destination there, and an events path the standby accepts), and decide on standby logout revocation.
+3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; front-end and duplicate-email fixes deployed (PR #39). Follow-ups built (design: `EMAIL_AND_LOGOUT_DESIGN.md`): standby logout revocation, topic allow list, and `enable-email-events-west` (west topic, long retries). Then: deploy, run `enable-email-events-west`, and test both in the next drill.
 4. Delete the test data in the DB buckets after 2026-12-24.
 
 ## 4. Defects found by testing
@@ -89,10 +89,11 @@ Every one of these was found by a test, not by a user.
 | 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | fixed, verified in prod (S16) |
 | 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | deployed 2026-12-18 |
 | 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | fixed |
-| 2026-12-18 | **A save during a switch silently disappeared** (form closed, no message; 45 of 63 write helpers ignore errors) | S20 | Global 503 toast; entry forms keep their text | fixed, not deployed |
-| 2026-12-18 | **Email could be sent twice** if write access was lost after SES accepted it | S19 | Commit the send claim before calling SES | fixed, not deployed |
+| 2026-12-18 | **A save during a switch silently disappeared** (form closed, no message; 45 of 63 write helpers ignore errors) | S20 | Global 503 toast; entry forms keep their text (PR #39) | fixed, deployed 2026-12-18 |
+| 2026-12-18 | **Email could be sent twice** if write access was lost after SES accepted it | S19 | Commit the send claim before calling SES (PR #39) | fixed, deployed 2026-12-18 |
+| 2026-12-18 | The SES events endpoint accepted a validly signed message from ANY SNS topic | Design review for S19 | Topic allow list `EMAIL_EVENTS_TOPIC_ARNS` | built, not deployed |
 | 2026-12-18 | West accepts the old password for up to the follow interval (11 s seen) after a change on east | S18 | Accepted: bounded by the 15 s follow; documented | accepted |
-| 2026-12-18 | Logout on the standby does not revoke the token in either region | S18 | Accepted for now; documented | accepted |
+| 2026-12-18 | Logout on the standby does not revoke the token in either region | S18 | Standby logout recorded in S3 and checked by every region; applied to the database when a writer starts (`revocations.py`) | built, not deployed |
 | 2026-12-18 | During fail-back the site sat on east-as-follower for about 2 min (both regions failing health; Route 53 then serves the primary) | S16 | None needed: both refuse writes in that window, nothing lost. Documented. | by design |
 | 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold (PR #37) | fixed |
 

@@ -45,6 +45,7 @@ if not dbrole.is_standby():
     writefence.start_if_writer()
     Base.metadata.create_all(bind=engine)
     ensure_columns()  # additive SQLite migration for new User columns
+    __import__("revocations").apply_to_database(SessionLocal)  # standby logouts
 writefence.install(SessionLocal)
 writerowner.install(SessionLocal)
 

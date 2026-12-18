@@ -89,6 +89,7 @@ Every one of these was found by a test, not by a user.
 | 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | built, not deployed |
 | 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | built, not deployed |
 | 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | built |
+| 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold | fixed |
 
 Unexplained, kept for the record: the 2026-11-23 west deploy crashed with
 "database disk image is malformed" after restore. The replicas checked clean on

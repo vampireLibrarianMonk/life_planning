@@ -241,7 +241,12 @@ case "$cmd" in
     # a FRESH prefix in east's bucket, plus uploads west created, and point east
     # at it as a READ-ONLY standby so it can be verified. Nothing in any
     # existing prefix is deleted or overwritten.
-    [ "$(east_env HEALTH_FORCE_FAIL)" = "1" ] || { echo "east is not held; run hold-east first." >&2; exit 2; }
+    # East must not be able to write during the copy: either held, or the owner
+    # record says nobody owns writes (freeze-west wrote N), which makes any east
+    # container a read-only follower with a failing health check.
+    if [ "$(east_env HEALTH_FORCE_FAIL)" != "1" ] && ! { owner_enabled && [ "$(owner_now)" = "N" ]; }; then
+      echo "east is not held and the owner record is not N; run hold-east (or freeze-west) first." >&2; exit 2
+    fi
     [ "$(west_env DB_ROLE)" = "standby" ] && [ "$(west_env DB_REPLICA_BUCKET)" = "$WEST_DB" ] || {
       echo "west is not frozen (must be a standby on its own bucket). Run freeze-west first." >&2; exit 2; }
     src="$(west_env LITESTREAM_REPLICA_PATH)"

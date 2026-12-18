@@ -51,6 +51,21 @@ Background reads once a second cost about $2 a month per writer. Five-second
 intervals would cost about $0.40, but a superseded container would then take up
 to 5 s to refuse. See `next_steps/writer_owner_design.md`.
 
+## Documentation
+
+- New `deploy/failover/STRATEGY.md`: the current design in one place, with a
+  decision log to keep up to date as it changes.
+- New `deploy/failover/TESTING.md`: every failover test with a status (PASS in
+  production, PASS live, unit only, FAIL, NOT RUN), the loss count, and every
+  defect testing found.
+- Diagrams: the failover sequence is redrawn for the owner record and the
+  all-clear. The deployment diagram is corrected (it still said the standby
+  replays continuously). Two new diagrams: the owner record's states, and the
+  write fence versus the owner record.
+- `PHASE2_FAILOVER.md` is marked as history and points to the new files.
+  `DEPLOYMENT_STRATEGY.md`, the README, the runbook, `CONFIG.md` (all `WRITER_*`
+  settings) and the CHANGELOG are updated.
+
 ## Not proven
 
 A real us-east-1 outage, and App Runner's behaviour with a 503 health on the

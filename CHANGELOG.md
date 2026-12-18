@@ -5,6 +5,19 @@ version remains the first line of [`VERSION`](VERSION).
 
 ## [Unreleased]
 
+### Changed (2026-12-17)
+
+- **Writer owner record** (not deployed yet). A record in west's DB bucket says
+  which region may write. A returning east reads it before restoring and boots
+  as a read-only follower when west owns writes, with a failing health check so
+  Route 53 keeps users on west. Fixes the Drill A split brain (12 writes lost).
+- **Both write guards check S3 off the commit path.** With the network cut, the
+  write fence's check inside the commit held SQLite's lock and every request
+  failed with HTTP 500; now writes get a clean 503 and recover on their own.
+- New failover documentation: `deploy/failover/STRATEGY.md` (current design and
+  decision log) and `deploy/failover/TESTING.md` (every test and its status).
+  Diagrams updated; two added (`failover_states`, `failover_guards`).
+
 ### Security (2026-12-16)
 
 - Litestream 0.5.20 -> 0.5.21. The image scan flagged `golang.org/x/net` 0.62.0

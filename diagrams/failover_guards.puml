@@ -1,0 +1,32 @@
+@startuml failover_guards
+!include _style.puml
+
+title Two guards against two writers
+
+rectangle "Write fence (writefence.py)\nDEPLOYED 2026-12-15" as fence #EAF7EE {
+  rectangle "Problem: App Runner runs the old and new\ncontainer together ~1.5 min on every deploy" as fp
+  rectangle "Generation number in\n<replica prefix>/writer-generation.json" as fg
+  rectangle "New container claims N+1 BEFORE restoring;\nold one refuses commits" as fa
+}
+
+rectangle "Owner record (writerowner.py)\nBUILT, NOT DEPLOYED" as owner #FFF8E0 {
+  rectangle "Problem: a returning east became a second\nprimary next to a promoted west" as op
+  rectangle "owner E / W / N + version in\nwest DB bucket: writer-owner/owner.json" as og
+  rectangle "Writer reads it before restoring; a non-owner\nboots as follower with a failing health check" as oa
+}
+
+rectangle "Both: read S3 in a background thread, never inside the\ndatabase commit. A dead network gives 503, not 500\n(fixed 2026-12-17)." as both #F4F6FF
+
+fp -down-> fg
+fg -down-> fa
+op -down-> og
+og -down-> oa
+fa -down-> both
+oa -down-> both
+
+legend bottom
+  Same region, two containers: the fence.  Two regions: the owner record.
+  Neither protects the other's case (the regions use different replica prefixes).
+end legend
+
+@enduml

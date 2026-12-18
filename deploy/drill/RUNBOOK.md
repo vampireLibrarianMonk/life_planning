@@ -1,5 +1,8 @@
 # Failover drill runbook (thorough)
 
+Record every result in [`../failover/TESTING.md`](../failover/TESTING.md). The design
+being tested is [`../failover/STRATEGY.md`](../failover/STRATEGY.md).
+
 Purpose: prove the standby design holds up under realistic conditions, not just
 that the commands run. The 2026-12-14 drill proved the mechanism once, with one
 write, at a quiet time. This runbook adds continuous writes during the switch,

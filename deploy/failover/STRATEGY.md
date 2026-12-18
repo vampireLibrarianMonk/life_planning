@@ -5,7 +5,7 @@ This is the current design. When the design changes, update this file and add a
 line to the decision log at the end. What has actually been tested, and with
 what result, lives in [`TESTING.md`](TESTING.md).
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 | | |
 |---|---|
@@ -63,7 +63,7 @@ writes that way.
 - The old container sees the newer generation and refuses every commit with 503.
 - Code: `app/backend/writefence.py`. Settings: `WRITE_FENCE_*` in `deploy/CONFIG.md`.
 
-### 3.2 Owner record: two regions (built 2026-12-17, not deployed)
+### 3.2 Owner record: two regions (deployed 2026-12-18)
 
 The fence cannot help across regions: after a promotion, east and west write to
 different prefixes and never see each other's generation. Drill A (2026-12-17)
@@ -129,10 +129,10 @@ owner record is deployed, because then a wrong promotion is at least fenced.
 
 ## 5. East comes back
 
-- **With the owner record (not deployed):** east's gate reads owner `W`, boots as
+- **With the owner record (live since 2026-12-18; not yet drilled in production):** east's gate reads owner `W`, boots as
   a read-only follower of west's prefix, and fails `/api/health`. The site stays
   on west and nothing is lost. Nobody has to act quickly.
-- **Without it (production today):** east boots as a writer on its own old data,
+- **Without it (before 2026-12-18, or with `WRITER_OWNER=0`):** east boots as a writer on its own old data,
   passes its health check, and Route 53 moves the site back to it about 3 minutes
   later. **An operator must run `hold-east` before or as east returns.** That sets
   `DB_ROLE=standby` and `HEALTH_FORCE_FAIL=1` on east. It needs east's App Runner
@@ -162,7 +162,7 @@ about $1,800 a month. Not worth it here.
 |---|---|
 | Second region (App Runner, WAF, health checks) | most of the ~$58 a month bill; WAF is the largest item |
 | Write fence background reads (deployed) | about $1 a month per writer at 1 s |
-| Owner record background reads (when deployed) | about $1 a month per writer at 1 s; about $0.20 at 5 s |
+| Owner record background reads (deployed 2026-12-18) | about $1 a month per writer at 1 s; about $0.20 at 5 s |
 | A full drill | under $1 (App Runner redeploys, a few thousand S3 requests) |
 
 Test data left in the DB buckets (about 682 MiB, $0.015 a month) can be deleted
@@ -172,8 +172,8 @@ after 2026-12-24, when Object Lock's 7-day retention ends. See the backlog.
 
 Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 
-- The owner record is not deployed (section 5): until it is, a returning east
-  must be held by hand.
+- The owner record is deployed but not yet drilled in production (S16 in
+  `TESTING.md`). Until it is, treat a returning east as unproven and hold it by hand.
 - No real loss of the us-east-1 region has been tested. Drills pause App Runner
   or force the health check to fail, which leaves east's S3 and control plane up.
 - Email during failover: SES events go only to us-east-1, and the standby refuses
@@ -198,3 +198,5 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 | 2026-12-17 | `SEED_FROM_WEST_COPY` for promotion | East's bucket may be unreachable in a real outage |
 | 2026-12-17 | Owner record with lease and drain; no "ask west's health" fallback | Drill A split brain; the model showed the fallback adds nothing and the lease is required |
 | 2026-12-17 | Guards read S3 off the commit path | A dead network turned every request into HTTP 500 |
+| 2026-12-17 | `reconcile-to-east` accepts record N instead of a held east | In a real outage east can't be held |
+| 2026-12-18 | Owner record deployed and enabled; checks stay at 1 s | Owner did not ask for 5 s; 1 s keeps a superseded container's window short |

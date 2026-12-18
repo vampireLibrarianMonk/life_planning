@@ -4,7 +4,7 @@ The record of every failover test, newest design first. The strategy itself is
 in [`STRATEGY.md`](STRATEGY.md). Detailed write-ups of each drill stay in
 `next_steps/02_backlog.md`. This file is the index and the scoreboard.
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 **Status words used here**
 
@@ -40,7 +40,7 @@ harness wrote through the public site, logged every write the site confirmed
 | S13 | Frozen east (`docker pause` 30 s across the takeover) | **PASS (live)** | 2026-12-17 | First write after waking refused within 0.05 s; nothing landed |
 | S14 | Owner record unreadable at boot | **PASS (live)** | 2026-12-17 | Gate waits, then the container exits (code 77); the app never starts as a writer |
 | S15 | West deployed before the record is written (wrong order) | **FAIL (live), on purpose** | 2026-12-17 | 22 lost. Shows the order in `promote-west` matters; the tool writes the record first. |
-| S16 | Owner record in production, then a repeat of S6 and S7 | **NOT RUN** | | Next step after merge and deploy |
+| S16 | Owner record in production, then a repeat of S6 and S7 | **NOT RUN** | | Record live since 2026-12-18 01:19 UTC (owner E, v1); drill awaiting owner go-ahead |
 | S17 | Real loss of the us-east-1 region (S3 and App Runner API unreachable) | **NOT RUN** | | Can't be done safely in this account; S11 and S12 are the closest substitutes |
 | S18 | Sessions and password changes across regions (Drill B) | **NOT RUN** | | Planned in the backlog |
 | S19 | Email during failover (Drill C) | **NOT RUN** | | Known gap: events only reach us-east-1 |
@@ -62,7 +62,7 @@ guard whose removal no test notices does not count as tested.
 
 ## 3. Open items, in order
 
-1. **Merge and deploy the owner record (PR #36),** then run S16: pause east,
+1. ~~Merge and deploy the owner record (PR #36).~~ Done 2026-12-18: image `20261218-005139`, record enabled. Then run S16: pause east,
    promote west, resume east unheld. Pass: east returns as a follower, the site
    stays on west, 0 lost, then `release-east` moves the site back.
 2. Choose the background check interval (1 s at about $1 a month per guard, or 5 s
@@ -86,10 +86,10 @@ Every one of these was found by a test, not by a user.
 | 2026-12-15 | Restart of a writer lost 20 writes (two containers) | Thorough drill | Write fence (PR #29) | fixed, deployed |
 | 2026-12-16 | Drill photo was de-duplicated, so the west upload stored nothing | S5 | Unique photo per upload (PR #30) | fixed |
 | 2026-12-17 | `verify` counted the previous drill's records as lost | S6 | Ignores records older than the profile (PR #34) | fixed |
-| 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | built, not deployed |
-| 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | built, not deployed |
-| 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | built |
-| 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold | fixed |
+| 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | deployed 2026-12-18; to re-drill (S16) |
+| 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | deployed 2026-12-18 |
+| 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | fixed |
+| 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold (PR #37) | fixed |
 
 Unexplained, kept for the record: the 2026-11-23 west deploy crashed with
 "database disk image is malformed" after restore. The replicas checked clean on

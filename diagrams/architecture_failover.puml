@@ -49,7 +49,7 @@ legend bottom
   fence stops two containers in ONE region writing at once.
   A writer that cannot read the record keeps writing for a 20 s lease, then refuses.
   Status of each step: deploy/failover/TESTING.md.
-  Owner record: built and tested locally on real S3, NOT DEPLOYED (2026-12-17).
+  Owner record: deployed 2026-12-18; production drill of east returning pending (S16).
 end legend
 
 @enduml

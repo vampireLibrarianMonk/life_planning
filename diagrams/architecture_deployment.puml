@@ -23,7 +23,7 @@ package "us-west-2  —  STANDBY (read-only follower)" as west #FFF9F3 {
   rectangle "AWS WAF\n(mirror of east ACL)" as wafW #EAF7EE
   rectangle "App Runner\nFastAPI + built SPA\n(1 instance; DB_ROLE=standby,\nwrites 503 until promoted)" as appW
   database "SQLite read-only\n(litestream restore -f,\nfollows EAST's bucket every 15 s)" as dbW #FFF8E0
-  rectangle "S3 uploads: media/gallery\n(SSE-KMS, versioned, CORS direct-PUT)\nS3 db: copy of east (CRR) + west's\nprivate prefix when promoted\n+ owner record (planned)" as s3W #FFF8E0
+  rectangle "S3 uploads: media/gallery\n(SSE-KMS, versioned, CORS direct-PUT)\nS3 db: copy of east (CRR) + west's\nprivate prefix when promoted\n+ owner record (who may write)" as s3W #FFF8E0
   wafW --> appW
   appW --> dbW
   appW --> s3W

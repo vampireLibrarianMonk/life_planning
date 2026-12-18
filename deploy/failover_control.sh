@@ -13,6 +13,7 @@
 #   ./deploy/failover_control.sh status            # DNS, health, roles, digests, replica paths
 #   ./deploy/failover_control.sh enable-owner-record # one-time: turn on the writer owner record in both regions
 #   ./deploy/failover_control.sh owner             # show the owner record
+#   ./deploy/failover_control.sh enable-email-events-west # one-time: SES events from us-west-2 too, long retries, topic allow list
 #   ./deploy/failover_control.sh standby-west      # one-time cutover: west becomes a read-only follower of east
 #   ./deploy/failover_control.sh hold-east         # east fails its health check and becomes read-only (traffic -> west)
 #   ./deploy/failover_control.sh promote-west      # west becomes the writer, on a NEW private prefix
@@ -158,6 +159,54 @@ case "$cmd" in
     set_west_env WRITER_RECORD_BUCKET="$WEST_DB" WRITER_RECORD_REGION=us-west-2 WRITER_ID=W
     set_east_env WRITER_RECORD_BUCKET="$WEST_DB" WRITER_RECORD_REGION=us-west-2 WRITER_ID=E
     owner_cmd show
+    ;;
+
+  enable-email-events-west)
+    # One-time (2026-12-18, Drill C follow-up). Mail sent from a promoted west
+    # had no delivery status: only us-east-1's SES configuration set published
+    # events. This creates the same topic in us-west-2, points west's
+    # configuration set at it, subscribes both topics to the public endpoint with
+    # the longest retry window HTTPS allows (so events that land during a
+    # read-only fail-back are retried until a writer answers), and sets
+    # EMAIL_EVENTS_TOPIC_ARNS on both services so only these topics are accepted.
+    ACCT=$(aws sts get-caller-identity --query Account --output text)
+    TOPIC_E="arn:aws:sns:us-east-1:$ACCT:life-planning-email-events"
+    TOPIC_W="arn:aws:sns:us-west-2:$ACCT:life-planning-email-events"
+    ENDPOINT="$SITE/api/email/events"
+    echo "Creates $TOPIC_W (if missing), an SES event destination on west's configuration set,"
+    echo "an HTTPS subscription to $ENDPOINT, long retry policies on both subscriptions,"
+    echo "and EMAIL_EVENTS_TOPIC_ARNS on both services (each redeploys once)."
+    _confirm "ENABLE-EMAIL-EVENTS-WEST"
+    aws sns create-topic --region us-west-2 --name life-planning-email-events \
+      --tags Key=project,Value=life-planning --query TopicArn --output text
+    aws sns set-topic-attributes --region us-west-2 --topic-arn "$TOPIC_W" --attribute-name Policy \
+      --attribute-value "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AllowSESToPublish\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ses.amazonaws.com\"},\"Action\":\"sns:Publish\",\"Resource\":\"$TOPIC_W\",\"Condition\":{\"StringEquals\":{\"AWS:SourceArn\":\"arn:aws:ses:us-west-2:$ACCT:configuration-set/life-planning\",\"AWS:SourceAccount\":\"$ACCT\"}}}]}"
+    if ! aws sesv2 get-configuration-set-event-destinations --region us-west-2 --configuration-set-name life-planning \
+         --query "EventDestinations[?Name=='sns-email-events'].Name" --output text | grep -q sns-email-events; then
+      aws sesv2 create-configuration-set-event-destination --region us-west-2 --configuration-set-name life-planning \
+        --event-destination-name sns-email-events \
+        --event-destination "{\"Enabled\":true,\"MatchingEventTypes\":[\"BOUNCE\",\"COMPLAINT\",\"DELIVERY\",\"SEND\"],\"SnsDestination\":{\"TopicArn\":\"$TOPIC_W\"}}"
+    fi
+    if ! aws sns list-subscriptions-by-topic --region us-west-2 --topic-arn "$TOPIC_W" \
+         --query "Subscriptions[?Endpoint=='$ENDPOINT'].SubscriptionArn" --output text | grep -q .; then
+      aws sns subscribe --region us-west-2 --topic-arn "$TOPIC_W" --protocol https --notification-endpoint "$ENDPOINT" \
+        --query SubscriptionArn --output text
+    fi
+    # Long retries: SNS retries HTTPS only on 5xx/429, for at most 3,600 s in total.
+    # 3 immediate + 2 at 1 s + 10 backing off 1..60 s + 56 at 60 s ~= 3,580 s.
+    POLICY='{"healthyRetryPolicy":{"minDelayTarget":1,"maxDelayTarget":60,"numRetries":71,"numNoDelayRetries":3,"numMinDelayRetries":2,"numMaxDelayRetries":56,"backoffFunction":"exponential"}}'
+    for reg in us-east-1 us-west-2; do
+      topic="arn:aws:sns:$reg:$ACCT:life-planning-email-events"
+      for sub in $(aws sns list-subscriptions-by-topic --region "$reg" --topic-arn "$topic" \
+           --query "Subscriptions[?Endpoint=='$ENDPOINT' && SubscriptionArn!='PendingConfirmation'].SubscriptionArn" --output text); do
+        aws sns set-subscription-attributes --region "$reg" --subscription-arn "$sub" \
+          --attribute-name DeliveryPolicy --attribute-value "$POLICY" && echo "retry policy set: $sub"
+      done
+    done
+    set_east_env EMAIL_EVENTS_TOPIC_ARNS="$TOPIC_E,$TOPIC_W"
+    set_west_env EMAIL_EVENTS_TOPIC_ARNS="$TOPIC_E,$TOPIC_W"
+    echo "If west's subscription showed PendingConfirmation, it confirms itself when SNS"
+    echo "reaches the endpoint; re-run this command afterwards to set its retry policy."
     ;;
 
   hold-east)

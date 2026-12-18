@@ -469,3 +469,44 @@ def test_ai06_daily_bedrock_cap_enforced(ctx, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _ai_draft(ctx, monkeypatch, output)
     assert e.value.status_code == 429
+
+
+# --- topic pinning (2026-12-18): a valid signature from ANOTHER topic is refused --
+
+
+def test_top01_message_from_an_unlisted_topic_is_refused(ctx, monkeypatch):
+    c = _contact(ctx)
+    mid = _verified_method_id(ctx, c.id)
+    msg = _sent_message_with_provider(ctx, mid)
+    key, cert = _make_key_and_cert()
+    pem = cert.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.PEM)
+    monkeypatch.setenv(
+        "EMAIL_EVENTS_TOPIC_ARNS",
+        "arn:aws:sns:us-west-2:809784555426:life-planning-email-events",  # east's topic NOT listed
+    )
+    event = {"notificationType": "delivery", "mail": {"messageId": "ses-msg-1"}}
+    payload = _signed_sns_payload(
+        key, "Notification", json.dumps(event)
+    )  # validly signed, east topic
+    with pytest.raises(HTTPException) as e:
+        _ingest(ctx, payload, monkeypatch, pem)
+    assert e.value.status_code == 403
+    assert ctx["db"].query(ctx["models"].Message).get(msg.id).status != "delivered"
+
+
+def test_top02_message_from_a_listed_topic_is_accepted(ctx, monkeypatch):
+    c = _contact(ctx)
+    mid = _verified_method_id(ctx, c.id)
+    msg = _sent_message_with_provider(ctx, mid)
+    key, cert = _make_key_and_cert()
+    pem = cert.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.PEM)
+    monkeypatch.setenv(
+        "EMAIL_EVENTS_TOPIC_ARNS",
+        # east listed SECOND, after ", ": the list must tolerate the space.
+        "arn:aws:sns:us-west-2:809784555426:life-planning-email-events, "
+        "arn:aws:sns:us-east-1:809784555426:life-planning-email-events",
+    )
+    event = {"notificationType": "delivery", "mail": {"messageId": "ses-msg-1"}}
+    payload = _signed_sns_payload(key, "Notification", json.dumps(event))
+    assert _ingest(ctx, payload, monkeypatch, pem)["processed"] == 1
+    assert ctx["db"].query(ctx["models"].Message).get(msg.id).status == "delivered"

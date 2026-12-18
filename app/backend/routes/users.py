@@ -133,8 +133,20 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     stops working immediately. The cookie is always cleared regardless.
     """
     token = request.cookies.get(AUTH_COOKIE_NAME)
-    # A read-only standby cannot bump token_version; it still clears the cookie.
-    # (Revocation applies on the primary, which owns the database.)
+    # A read-only standby cannot bump token_version, so it records the
+    # revocation in S3 (revocations.py); every region then refuses the token,
+    # and the next writer to start applies it to the database.
+    if token and dbrole.is_standby():
+        try:
+            from auth import decode_token
+            from revocations import REVOCATIONS
+
+            payload = decode_token(token)
+            uid = payload.get("sub")
+            if uid is not None and REVOCATIONS.enabled:
+                REVOCATIONS.revoke(int(uid), int(payload.get("tv", 0)))
+        except Exception:
+            pass  # never let revocation failure block logout
     if token and not dbrole.is_standby():
         try:
             from auth import decode_token

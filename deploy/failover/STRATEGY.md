@@ -13,6 +13,7 @@ Last updated: 2026-12-18.
 | Drill procedure | `deploy/drill/RUNBOOK.md`, harness `deploy/drill/drill.py` |
 | Design proof | `deploy/design/owner_model.py` (exhaustive model), `next_steps/writer_owner_design.md` |
 | Older history | `deploy/PHASE2_FAILOVER.md` (build of the second region, Oct to Dec 2026) |
+| Email events and standby logout | [`EMAIL_AND_LOGOUT_DESIGN.md`](EMAIL_AND_LOGOUT_DESIGN.md) |
 
 ## 1. The rule everything follows
 
@@ -187,11 +188,14 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 
 - No real loss of the us-east-1 region has been tested. Drills pause App Runner
   or force the health check to fail, which leaves east's S3 and control plane up.
-- Email during failover: SES events go only to us-east-1, and the standby refuses
-  the events endpoint, so mail sent from a promoted west shows no delivery status.
-  Safety is not affected: SES's own bounce and complaint suppression is on in
+- Email during failover: until `enable-email-events-west` runs, SES events go only
+  to us-east-1, so mail sent from a promoted west shows no delivery status. The
+  standby keeps refusing events (it can't write); the fix gives SNS the longest
+  retry window HTTPS allows (about 59 min) so events wait out a fail-back. Safety
+  is not affected either way: SES's own bounce and complaint suppression is on in
   both regions.
-- Logout on the standby does not revoke the token in either region (S18).
+- Logout on the standby: fixed in code (recorded in S3, checked by every region),
+  not deployed yet.
 - After a password change, the standby accepts the old password for up to its
   follow interval (15 s).
 
@@ -215,4 +219,6 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 | 2026-12-17 | `reconcile-to-east` accepts record N instead of a held east | In a real outage east can't be held |
 | 2026-12-18 | Owner record deployed and enabled; checks stay at 1 s | Owner did not ask for 5 s; 1 s keeps a superseded container's window short |
 | 2026-12-18 | Writes refused during a switch must be visible and must not duplicate email | Drills C and D reproduced both |
+| 2026-12-18 | Standby logouts recorded in S3; this check fails OPEN | Owner chose to close the S18 gap; a logout courtesy must not take the site down |
+| 2026-12-18 | SES events from both regions, long SNS retries, topic allow list | Owner chose to close the S19 gap; the standby still refuses events, retries carry them over |
 | 2026-12-18 | A returning east no longer needs a manual hold | S16 passed in production: east returned as a follower, site stayed on west, 0 lost |

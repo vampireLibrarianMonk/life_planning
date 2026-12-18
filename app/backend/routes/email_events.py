@@ -21,6 +21,7 @@ What it does:
 
 import json
 import logging
+import os
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -122,6 +123,14 @@ async def ingest_event(request: Request, db: Session = Depends(get_db)):
     except SnsVerificationError as e:
         logger.warning("Rejected SNS message: %s", e)
         raise HTTPException(status_code=403, detail="SNS signature verification failed") from e
+
+    # Only our own topics may post here. A valid SNS signature proves the message
+    # came from SNS, not that it came from OUR topic. EMAIL_EVENTS_TOPIC_ARNS is a
+    # comma-separated allow list (both regions' topics); unset = not enforced.
+    allowed = {a.strip() for a in os.getenv("EMAIL_EVENTS_TOPIC_ARNS", "").split(",") if a.strip()}
+    if allowed and payload.get("TopicArn") not in allowed:
+        logger.warning("Rejected SNS message from topic %s", payload.get("TopicArn"))
+        raise HTTPException(status_code=403, detail="SNS topic not allowed")
 
     msg_type = payload.get("Type", "")
     if msg_type in ("SubscriptionConfirmation", "UnsubscribeConfirmation"):

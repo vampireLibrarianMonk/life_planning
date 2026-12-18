@@ -60,6 +60,9 @@ These are independent of `DEPLOY_MODE`. Defaults come from the code.
 | `WRITER_DRAIN_SECONDS` | `25` | Wait after a takeover before the new owner commits. Must exceed the lease plus one check plus Litestream's 1 s sync. |
 | `WRITER_GATE_WAIT_SECONDS` | `120` | How long the boot gate retries an unreadable record before the container exits. |
 | `WRITER_DEMOTED` | (set by the gate) | `1` when a writer booted as a follower; `/api/health` then returns 503. |
+| `EMAIL_EVENTS_TOPIC_ARNS` | (unset) | Comma-separated SNS topic ARNs allowed to post SES events to `/api/email/events`. Unset: any validly signed topic is accepted. Set by `failover_control.sh enable-email-events-west`. |
+| `REVOCATIONS_PREFIX` | `revocations/` | Key prefix, in the owner-record bucket, for logouts recorded by a standby. Active when `WRITER_RECORD_BUCKET` is set. |
+| `REVOCATIONS_CACHE_SECONDS` | `30` | How long a region trusts its last read of a user's revocation record. |
 | `ADMIN_FORCE_SYNC` | (unset) | `1` re-syncs the admin password from the secret at boot. |
 
 Production (both regions) sets: `ADMIN_SECRET_ARN`, `AWS_REGION`,

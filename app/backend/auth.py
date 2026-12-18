@@ -106,6 +106,12 @@ def get_current_user(
     # existed (payload has no `tv`) default to 0 to match the column default.
     if payload.get("tv", 0) != (user.token_version or 0):
         raise credentials_exception
+    # A logout on the read-only standby can't bump token_version; it records the
+    # revocation in S3 instead (revocations.py). Fails open if S3 can't be read.
+    from revocations import REVOCATIONS
+
+    if payload.get("tv", 0) <= REVOCATIONS.revoked_through(user.id):
+        raise credentials_exception
     return user
 
 

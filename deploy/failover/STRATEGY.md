@@ -12,6 +12,7 @@ Last updated: 2026-12-19.
 | Drills | `deploy/drill/RUNBOOK.md`, harnesses `deploy/drill/drill.py` and `email_drill.py` |
 | Design proof | `deploy/design/owner_model.py` (exhaustive model), `next_steps/writer_owner_design.md` |
 | Email and logout across regions | [`EMAIL_AND_LOGOUT_DESIGN.md`](EMAIL_AND_LOGOUT_DESIGN.md) |
+| What's left, and why it isn't done | [`NEXT.md`](NEXT.md) |
 | History of building the second region | `deploy/PHASE2_FAILOVER.md` |
 
 ## 1. In short
@@ -200,12 +201,11 @@ about $1,800 a month.)
 | Guards' background reads (fence and owner record) | about $1 a month each per writer at 1 s |
 | A production drill | under $1 |
 
-Known gaps (kept in sync with `TESTING.md` section 3):
-- **A true region loss is untested.** Drills pause App Runner or fail the health
-  check; east's S3 and control plane stay up.
-- **Promotion is manual**, so the read-only window depends on the operator.
-- After a password change, the standby accepts the old password for up to 15 s.
-- Test data in the DB buckets (about 700 MiB) can be deleted after 2026-12-24.
+Known gaps, with what each would take and why it isn't done, are in
+[`NEXT.md`](NEXT.md): a true region loss can't be simulated for App Runner; the
+read-only windows could be shorter at some cost; promotion is manual by decision;
+the test data is locked until 2026-12-25; App Runner is closed to new customers
+(no effect on this existing account today).
 
 ## 10. Decision log
 
@@ -231,4 +231,5 @@ Known gaps (kept in sync with `TESTING.md` section 3):
 | 2026-12-18 | Standby logouts recorded in S3; that check fails open | Owner chose to close the gap; a logout courtesy must not take the site down |
 | 2026-12-18 | Email events from both regions, long SNS retries, topic allow list | Owner chose to close the gap |
 | 2026-12-19 | Read SES `eventType`; ignore late compaction files in fail-back | Both found in the S21/S22 drill |
+| 2026-12-19 | Leave the test data until Object Lock expires; don't bypass it | Bypassing weakens the protection on the real replica to save under 2 cents |
 | 2026-12-19 | `release-east` can undo an aborted failover with the record on, only with `RELEASE_WITH_WEST_PRIMARY=1` | Docs review: the runbook's escape hatch had stopped working |

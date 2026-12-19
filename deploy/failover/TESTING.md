@@ -55,7 +55,7 @@ fail-back (`drill.py verify`).
 
 | # | Scenario | Why not |
 |---|---|---|
-| S17 | A true loss of the us-east-1 region (S3 and the App Runner API unreachable) | Can't be done safely in this account; S11 to S13 are the closest substitutes |
+| S17 | A true loss of the us-east-1 region (S3 and the App Runner API unreachable) | AWS can't make a region unavailable to one account, and Fault Injection Service has no App Runner target. Closest substitutes: S6, S11 to S13, S16, and the operator check above. See `NEXT.md` section 2. |
 
 ## 2. Automated tests and proofs
 
@@ -76,10 +76,12 @@ no test notices does not count as tested.
 
 ## 3. Open items
 
-1. Delete the test data in the DB buckets after 2026-12-24, when Object Lock
-   retention ends (prefixes `life_plan.db-livetest-*`, `writer-fence-*`,
-   `writer-owner-test/`; about 700 MiB).
-2. S17, a true region loss, is untested.
+See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't done.
+1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
+   `scripts/cleanup_test_data.sh --delete`.
+2. S17, a true region loss: can't be simulated for App Runner; the closest
+   substitutes are S6, S11 to S13 and S16, plus an operator check with every
+   us-east-1 App Runner call failing (2026-12-19: `promote-west` still works).
 
 ## 4. Defects found by testing
 

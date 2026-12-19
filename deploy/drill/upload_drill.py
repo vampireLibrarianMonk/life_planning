@@ -9,6 +9,10 @@ that `setup` creates. It refuses to run against profile 1.
   photo FILE            upload through the buffered path (POST /gallery/)
   video FILE            upload through initiate, part PUTs and finalize, the way the browser does
         --abandon-after N   send only N parts, then stop (leaves a pending upload)
+        --pause-after N     send N parts, then wait until --continue-file exists, then send the
+                            rest and finalize (a browser caught in the middle of a failover:
+                            the remaining parts still go to the same S3 bucket, but finalize
+                            goes through the site, which may now be the other region)
   verify                download every recorded item and compare SHA-256
   parts                 list incomplete multipart uploads in the uploads bucket(s)
   teardown              archive and delete the throwaway profile (also deletes the saved session)
@@ -203,6 +207,18 @@ def _put(c: drill.Client, url: str, data: bytes, checksum: str | None, ctype: st
         return e.code, None
 
 
+def wait_for_file(path: str, seconds: int = 1800) -> bool:
+    """Block until `path` exists. Returns False if it never appears within `seconds`."""
+    import time
+
+    end = time.time() + seconds
+    while time.time() < end:
+        if os.path.exists(path):
+            return True
+        time.sleep(2)
+    return False
+
+
 def cmd_video(a, st, sp):
     pid, path = profile_id(st), Path(a.file)
     c = connect(a.west_direct)
@@ -235,6 +251,11 @@ def cmd_video(a, st, sp):
                     st["pending"] = {"id": init["media_id"], "name": path.name}
                     drill.save_state(sp, st)
                     return
+                if a.pause_after is not None and n == a.pause_after:
+                    print(f"paused after {n} of {len(chunks)} parts; waiting for {a.continue_file}", flush=True)
+                    if not wait_for_file(a.continue_file):
+                        sys.exit("gave up waiting for the continue file")
+                    print("continuing", flush=True)
                 f.seek(lo)
                 pcode, etag = _put(c, init["part_urls"][n], f.read(hi - lo), sums[n], ctype)
                 print(f"  part {n + 1}/{len(chunks)}  S3 HTTP {pcode}  etag={'yes' if etag else 'NO'}")
@@ -313,6 +334,8 @@ def main():
     ap.add_argument("arg", nargs="?", help="DIR for make, FILE for photo and video")
     ap.add_argument("--state", default=str(Path.home() / "lp_upload_state.json"))
     ap.add_argument("--abandon-after", type=int, default=None)
+    ap.add_argument("--pause-after", type=int, default=None)
+    ap.add_argument("--continue-file", default=str(Path.home() / "lp_upload_continue"))
     ap.add_argument("--west-direct", action="store_true")
     a = ap.parse_args()
     a.dir = a.file = a.arg

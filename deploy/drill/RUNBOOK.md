@@ -25,6 +25,9 @@ redeploys take 3 to 10 minutes each.
 ```bash
 python3 deploy/drill/drill.py setup           # throwaway profile; prints its id
 python3 deploy/drill/drill.py media           # one photo, uploaded on east
+# Upload drill (deploy/drill/upload_drill.py, plan: failover/UPLOAD_TESTS.md): make files,
+# upload photos and videos on east, and optionally hold a video mid-upload:
+#   upload_drill.py video FILE --pause-after 2   (then `touch ~/lp_upload_continue` after promote-west)
 python3 deploy/drill/drill.py writer --interval 2 &   # keep running until step 5; note its pid
 ```
 
@@ -92,6 +95,11 @@ python3 deploy/drill/drill.py teardown
 ./deploy/failover_control.sh status
 ```
 
+Then check **both** uploads buckets: east's should hold none of the drill's files; west's
+will still hold them (deletes aren't replicated to west, backlog A7), so list them and
+say so in the record. Abort any leftover multipart session
+(`upload_drill.py parts` lists them).
+
 Then check Robert's data in a restored copy of east's replica (in a `mktemp -d`,
 deleted afterwards): 689 entries, 41 media rows (4 ready, 37 deleted, none pending), contacts 1 to 5,
 9 users (the throwaway read-only account `drill-ro-530f98` left by the 2026-12-19 upload
@@ -106,6 +114,8 @@ the result, the loss count and the timeline in `TESTING.md`.
   files at level 0001 or above with no new transactions, re-run it.
 - **A write was lost:** don't tear down. Keep `~/lp_drill_writes.jsonl` and
   `~/lp_drill_state.json`; they hold every record and timestamp.
+- **Read-only time:** the 2026-12-19 run (S1-style, with uploads) was about 5 min on
+  failover and about 13.5 min on fail-back.
 - **Undo a failover in which west took no writes:**
   `RELEASE_WITH_WEST_PRIMARY=1 ./deploy/failover_control.sh release-east`, then
   `demote-west`. Check the writer log first: no 201 on `us-west-2`.

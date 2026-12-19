@@ -59,15 +59,15 @@ documents, then `next_steps/archive/`.
 **Writing style the owner wants**: plain, direct, short sentences; no em-dash
 chains, no filler, no closing summary of the summary.
 
-## 2. Production right now (verified 2026-12-19 09:30 EST)
+## 2. Production right now (verified 2026-12-19 18:00 EST, after the U13 to U16 failover)
 
 | | us-east-1 | us-west-2 |
 |---|---|---|
 | Role | primary (writer) | standby (read-only follower of east) |
-| Image | `20261219-013015`, `sha256:420914077844…` | same |
-| Replica path | `life_plan.db-reconciled-20261219-021050` | follows the same path |
+| Image | `20261219-214254`, `sha256:7f57db1fd2c3…` | same |
+| Replica path | `life_plan.db-reconciled-20261219-223415` | follows the same path |
 | Write fence | generation 2 | not used |
-| Owner record | **E, version 7** (`writer-owner/owner.json`, west's DB bucket) | |
+| Owner record | **E, version 10** (`writer-owner/owner.json`, west's DB bucket) | |
 | Health checks | 6/6 | 6/6 |
 
 - Site: `https://life-planning.my-deployment.com`. Check with
@@ -91,26 +91,31 @@ In priority order. Each needs the owner's go-ahead where marked.
      get a go-ahead, then apply.
    - **Stuck video retry (backlog A5).** Fixed in code on
      `fix/stale-pending-upload`; check whether it merged and deployed, then run U9.
-   Both are done, and `deploy/drill/upload_drill.py` is built. Phases 0 and 1 are
-   done (U1, U3 to U12). **Left:** U2 and phase 2 (U13 to U16, inside one planned
-   failover). Results are in `TESTING.md` sections 9 and 10.
-2. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
+   **All done 2026-12-19** except U2 (west's WAF logging is off) and a real phone
+   video (backlog A4). `deploy/drill/upload_drill.py` is built. Results are in
+   `TESTING.md` sections 9 to 12. It found two open items: files deleted on east
+   stay in west's bucket (backlog A7), and a video cut by a failover can't finish
+   on the other region (A8).
+2. **Backlog A7 (west keeps deleted files).** Decide whether a delete must be final
+   everywhere, then build the sweep with a dry run. Needs the owner's say-so.
+3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1
    policy to the operator user, follow the runbook as in a real outage
    (`SEED_FROM_WEST_COPY=1`, no `hold-east`), then remove the deny and fail back.
    Production change: get a go-ahead.
-3. **Undo an aborted failover** with the owner record on
+4. **Undo an aborted failover** with the owner record on
    (`RELEASE_WITH_WEST_PRIMARY=1 release-east`, then `demote-west`). Checked with
    stubs only; drill it once.
-4. **Scoped WAF exception (backlog A2)**, tested in both regions, so the body rules
+5. **Scoped WAF exception (backlog A2)**, tested in both regions, so the body rules
    can go back to BLOCK everywhere except the upload routes. Rerun U1 after.
-5. **After 2026-12-25 11:55 UTC:** `scripts/cleanup_test_data.sh` (dry run, show
+6. **After 2026-12-25 11:55 UTC:** `scripts/cleanup_test_data.sh` (dry run, show
    the owner), then `--delete` with the owner's go-ahead.
 
 How a production drill goes: `deploy/drill/RUNBOOK.md`. Budget about 45 minutes
-and under $1. The site is read-only about 5 minutes on failover and 10 on
-fail-back; tell the owner first.
+and under $1. The site is read-only about 5 minutes on failover and 10 to 14 on
+fail-back; tell the owner first. The upload drill (U13 to U16) took about 30
+minutes of work in all.
 
 ## 4. What this work found (so you don't repeat it)
 

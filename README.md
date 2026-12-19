@@ -24,7 +24,7 @@ us-west-2 read-only standby) with Route 53 health-checked failover, AWS WAF in
 both regions, and a KMS multi-region key for encryption at rest. Only one region
 writes at a time. If east fails, the site moves to west and is read-only for about
 5 minutes until west is promoted; when east returns it stays out of traffic until
-an operator fails back (about 10 minutes read-only). No confirmed write has been
+an operator fails back (about 10 to 14 minutes read-only). No confirmed write has been
 lost in a production drill on the current design. Design:
 [`deploy/failover/STRATEGY.md`](deploy/failover/STRATEGY.md); every test and its
 result: [`deploy/failover/TESTING.md`](deploy/failover/TESTING.md).

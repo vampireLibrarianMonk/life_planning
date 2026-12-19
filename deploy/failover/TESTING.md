@@ -47,7 +47,13 @@ fail-back (`drill.py verify`).
 | U10 | Abandon 2 of 6 parts, then delete the pending upload | **PASS (prod)** | 12-19 | The S3 session appeared in `list-multipart-uploads`, then was gone after the delete. |
 | U11 | Wrong bytes, mismatched checksum, finalize with a missing part, finalize with a forged ETag | **PASS (prod)** | 12-19 | S3 400, S3 403, app 400, app 409; the upload never reached the gallery. |
 | U12 | Read-only account tries both upload paths | **PASS (prod)** | 12-19 | 403 on both. Left a throwaway account behind (defect in section 4). |
-| U17 | Teardown of the drill profile (east part) | **PASS (prod)** | 12-19 | 8 blobs removed; no incomplete uploads in either bucket; Robert's media and entries unchanged. |
+| U17 (east part) | Teardown of the drill profile, with the east-only run | **PASS (prod)** | 12-19 | 8 blobs removed; no incomplete uploads in either bucket; Robert's media and entries unchanged. |
+
+| U13 | On west as primary: photos (68 B, 2 MB, a body with script/SQL/URL text, 24 MB), the 26 MB refusal, videos 20 MiB and 40 MiB by multipart, a duplicate | **PASS (prod)** | 12-19 | All as on east: 201, 400 "too large", multipart parts 200, "existing" for the duplicate. **The body with `<script>` text was accepted on west** (id 51), so the WAF fix holds for a real upload. Section 12. |
+| U14 | Files uploaded on east before the switch open on west | **PASS (prod)** | 12-19 | A photo, a text-bearing photo and a 20 MiB video, all with matching SHA-256 on west. |
+| U15 | Files created on west copied to east at fail-back | **PASS (prod)** | 12-19 | `reconcile-to-east` copied 7 uploads; all 10 gallery items were on east at the right size before `release-east`, and all 10 matched SHA-256 afterwards. |
+| U16 | Failover cuts a video upload after 2 of 5 parts | **PASS (prod), with a finding** | 12-19 | After `promote-west` the held upload sent its last 3 parts to S3 (200) but finalize on west failed with **409 "Could not complete multipart upload"**, because the S3 session lives in east's bucket and west completes against its own. The video never appeared in the gallery, and the same file uploaded cleanly on west on retry. See the defect in section 4. |
+| U17 | Teardown, and nothing left behind | **PASS with a finding** | 12-19 | East's bucket clean; **west's bucket kept 16 files from the drill**. See section 4. |
 
 ### In local containers against real S3
 
@@ -93,9 +99,11 @@ no test notices does not count as tested.
 See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't done.
 1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
    `scripts/cleanup_test_data.sh --delete`.
-2. **Photo and video uploads on both regions**: U1 and U9 are done (section 9);
-   run the rest of the series in [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) (U2 to U8,
-   U10 to U17).
+2. **Photo and video uploads on both regions**: the series in
+   [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) is done except U2 (west's WAF logging is
+   off) and a real phone video (backlog A4). Two defects it found are open: files
+   deleted on east stay in west's bucket (backlog A7), and a video cut by a
+   failover can't finish.
 3. S17, a true region loss: **closed as not testable** (see the table above).
 
 ## 4. Defects found by testing
@@ -128,10 +136,12 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
 | 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
 | 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app had no way to list or delete users, and the one-off script that made it generated a password and did not keep it | U12 | Added the admin-only delete route (PR #54), deployed to both regions, and deleted the account through it the same day: users back to 9. `upload_drill.py` has no command that creates accounts | **fixed, verified in production** |
+| 12-19 | **A video upload cut by a failover can't finish on the other region.** The browser sends the remaining parts to the S3 bucket named in its presigned URLs (east's), then asks the site to finalize. After a failover the site is west, which tries to complete the session in **west's** bucket and fails with 409. The upload fails visibly and a retry works, but 3 of 5 parts were sent for nothing, and the half-finished session stays in east's bucket until S3 drops it after 7 days | U16 | None needed for safety: nothing wrong is stored, and the message is a clear 409. A fix would be to let finalize name the bucket from the session, or to say "upload failed, retry" in the browser. Not built | **open, accepted for now** |
+| 12-19 | **West's uploads bucket keeps files that were deleted on east.** Deleting a profile or a photo removes the file from the bucket of the region that served the request; replication is east to west and does not copy deletes. After this drill's teardown, east's bucket had none of the drill's files and west's had 16 (about 254 MiB, 17 counting a test file from the retry test). The same gap holds for Robert's earlier deletions: **22 of his 37 deleted media files are still in west's bucket**, none in east's | U17 | Not fixed, not harmful to the data: the rows are gone, so nothing links to the files, but a deleted photo of a child stays readable in west's bucket by key until someone removes it, which matters for a delete meant to be final. See backlog A7 | **open** |
 | 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, deployed and verified in production (U9)** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
-Accepted, not fixed: during fail-back both regions fail their health checks and
+Accepted, not fixed: a video cut by a failover can't finish (section 4, U16); during fail-back both regions fail their health checks and
 Route 53 serves east's read-only follower for about 2 minutes (S16); the standby
 accepts an old password for up to 15 s after a change (S18).
 
@@ -345,3 +355,56 @@ From a restored copy of east's replica afterwards (integrity `ok`, deleted after
 **9 users** (ids 1 to 9, none named `drill-`), Robert's account still linked to his
 profile, 689 entries, media 4 ready and 37 deleted with none pending, contacts 1 to
 5. West stayed a healthy standby.
+
+## 12. U13 to U16: uploads across one planned failover (2026-12-19, 17:19 to 17:48 EST)
+
+Followed `deploy/drill/RUNBOOK.md` with path (a), `hold-east`, and the upload tool in
+place of the single photo. Throwaway profile id 2. Times are UTC.
+
+| Step | Time | Result |
+|---|---|---|
+| Uploads on east (photo, text photo, 20 MiB video); writer started | 22:19 | all 201 |
+| U16 video started: initiate, 2 of 5 parts, held | 22:19:52 | S3 session open in east's bucket |
+| `hold-east` | 22:20:22 | site on west standby at 22:24 |
+| `promote-west` | 22:24:22 | owner record **W v8**, west writes from 22:26:41 |
+| U13, U14, U16 on west | 22:27 to 22:31 | see below |
+| `freeze-west` | 22:31:11 | record **N v9** |
+| `reconcile-to-east` | 22:34:09 | copied 7 uploads, new prefix `life_plan.db-reconciled-20261219-223415` |
+| `release-east` | 22:41:34 | record **E v10**, site on east |
+| `demote-west` | 22:44:57 | west follows the new prefix; done 22:48 |
+
+**Writes:** 645 attempts, 249 confirmed (201), **249 present afterwards, 0 lost**,
+396 refused with 503 while read-only, no other errors. Read-only from the last 201
+on east (22:21:34) to the first on west (22:26:41), **about 5 min**, and from the
+last on west (22:31:17) to the first on east (22:44:45), **about 13.5 min**. The
+fail-back was slower than the 9 to 11 minutes quoted in `STRATEGY.md`; this run
+copied more (7 uploads, 11 files) and `release-east` took about 3 minutes by itself.
+
+**U13.** On west as primary every upload behaved as on east. Photos 68 B, 2 MB, 24
+MB and a 6 KB photo carrying `<script>`, SQL and URL text were accepted; the 26 MB
+photo was refused with 400; the 20 MiB (3 parts) and 40 MiB (5 parts) videos
+finalized; the duplicate was answered "existing". Two photos with the same bytes as
+east's were answered "reused" with east's id, which shows the duplicate check
+follows the data across regions.
+
+**U14.** The three files made on east before the switch downloaded on west with
+matching SHA-256.
+
+**U15.** Before `release-east` every gallery item was checked by its real storage
+key: all 10 were on east at the size the row records. After fail-back all 10
+downloaded from east with matching SHA-256.
+
+**U16.** The upload held at 2 of 5 parts was released after `promote-west`. Parts 3
+to 5 went to S3 (200). Finalize, sent through the site and so to west, returned 409.
+The row (id 45) stayed `pending`, never appeared in the gallery, and the same file
+uploaded on west on retry (id 52, `ready`, checksum matched). I aborted the left-over
+S3 session by hand after confirming its key.
+
+**Teardown.** Profile 2 deleted (11 files removed). Afterwards east's bucket held none
+of the drill's files and no incomplete session. **West's bucket held 16 files from the
+drill plus one from the earlier retry test.** Robert's data, from a restored copy of
+east's new replica (integrity `ok`): 689 entries, contacts 1 to 5, 9 users, media 4
+ready and 37 deleted with none pending, no rows for any other profile.
+
+**After:** east primary on `life_plan.db-reconciled-20261219-223415`, record E v10,
+fence generation 2, west standby on the same prefix, both health checks 6/6.

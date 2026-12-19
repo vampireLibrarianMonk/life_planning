@@ -26,9 +26,11 @@ Last updated: 2026-12-19.
   read-only follower and stays out of traffic. Nothing is lost, and nobody has to
   act quickly.
 - **Fail-back** is an operator step with an explicit all-clear. The site is
-  read-only for about 9 to 11 minutes while west's data is copied back.
-- **Data:** in the three production drills run on the current tools, none of the
-  1,393 writes the site confirmed was lost (`TESTING.md` S1 to S5, S16, S21/S22).
+  read-only for about 9 to 14 minutes while west's data is copied back (13.5
+  minutes in the 2026-12-19 run, which copied 7 uploads).
+- **Data:** in the four production drills run on the current tools, none of the
+  1,642 writes the site confirmed was lost (`TESTING.md` S1 to S5, S16, S21/S22,
+  U13 to U16).
   The one drill that did lose writes (12, on 2026-12-17) is the reason the owner
   record exists. A real region failure could still lose the last few seconds
   (replication lag median 5.5 s).
@@ -42,7 +44,7 @@ Last updated: 2026-12-19.
   drills). Then the site **reads** from west, and **saving** works again once west
   is promoted: about 4.5 to 5.5 minutes after east stopped.
 - During **fail-back**, reading keeps working and saving is refused for about 10
-  minutes.
+  to 14 minutes.
 - A refused save says "The site is switching servers ... Your change was NOT
   saved", and the form keeps what was typed.
 
@@ -177,7 +179,9 @@ would have to run `hold-east` before east returns.
 ## 8. Fail-back: the all-clear
 
 When east is healthy again. The site is read-only from step 1 to step 4 (measured
-9 to 10.5 minutes; 16 minutes once, because of a false abort since fixed).
+9 to 10.5 minutes; 13.5 minutes on 2026-12-19, when `release-east` alone took 3
+minutes and 7 uploads were copied; 16 minutes once, because of a false abort since
+fixed).
 
 | Step | Command | What it does |
 |---|---|---|

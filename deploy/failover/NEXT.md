@@ -98,7 +98,16 @@ a photo under 20 MB uploaded while the site runs on west can be blocked. Proven
 east. The drills used tiny test images and didn't show it. Fix and test: backlog
 A1 and [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md).
 
-## 6. Small items
+## 6. Two findings from the upload drill (2026-12-19)
+
+- **West's uploads bucket keeps files deleted on east** (22 of Robert's 37 deleted
+  media files, and all 16 of the drill's). Backlog A7. Not fixed: deciding that a delete
+  must be final everywhere is the owner's call, and the safest fix is a sweep with a
+  dry run.
+- **A video cut by a failover can't finish on the other region** (finalize returns
+  409; a retry works). Backlog A8. Accepted for now.
+
+## 7. Small items
 
 - **4 old email messages** stay "submitted": their events were stored before the
   `eventType` fix and labelled "unknown". They could be re-applied; nobody has asked.

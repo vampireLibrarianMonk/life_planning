@@ -38,7 +38,7 @@ W is "east, writer" #F4F6FF
 @24
 
 highlight 1 to 5 #FFF4E0 : failover ~4.5 to 5.5 min
-highlight 12 to 22 #FFF4E0 : fail-back ~9 to 11 min
+highlight 12 to 22 #FFF4E0 : fail-back ~9 to 14 min
 
 legend bottom
   Minutes are illustrative of the measured drills (S16, S21/S22): Route 53 moves the

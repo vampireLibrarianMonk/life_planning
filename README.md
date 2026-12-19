@@ -236,7 +236,7 @@ or remove them.
 > **Sharing media:** media is sent as **expiring, revocable share links**, not
 > as public files — so a photo or video opens for the recipient but the original
 > stays private and access can be withdrawn. The Email Center (below) sends
-> these links today; SMS sending is planned (`next_steps/02_backlog.md`, Pass 6).
+> these links today; SMS sending is planned (`next_steps/02_backlog.md`, item C1).
 
 ### Email Center (parent accounts only)
 

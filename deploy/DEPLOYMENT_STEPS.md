@@ -302,9 +302,9 @@ Then compare against Cost Explorer grouped by the `project` tag. Anything
 large with an empty tag value is a gap.
 
 **Not Life Plan and intentionally untagged:** account-level Cost Explorer API
-calls, the CloudTrail trail and its log bucket (account audit trail, replacement
-planned in `next_steps/02_backlog.md`), the Textract usage, and unrelated
-buckets.
+calls, the Textract usage, and unrelated buckets. (The audit trail
+`life-planning-audit` and its bucket ARE tagged `project=life-planning` since
+2026-12-16, replacing the old untagged house trail.)
 
 The `life-planning-monthly` budget ($70) filters on this tag, so other
 projects' spend (for example Textract) does not count against it.

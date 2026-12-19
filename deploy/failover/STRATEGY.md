@@ -205,7 +205,8 @@ Known gaps, with what each would take and why it isn't done, are in
 [`NEXT.md`](NEXT.md): a true region loss can't be simulated for App Runner; the
 read-only windows could be shorter at some cost; promotion is manual by decision;
 the test data is locked until 2026-12-25; App Runner is closed to new customers
-(no effect on this existing account today).
+(no effect on this existing account today); and west's WAF blocks some photo
+uploads that east allows (open, backlog A1).
 
 ## 10. Decision log
 

@@ -1,4 +1,6 @@
-# Carry-over log — 2026-12-19 07:40 EST
+# Carry-over log — 2026-12-19 07:40 EST (SUPERSEDED)
+
+> Superseded by [`../SESSION_HANDOFF.md`](../SESSION_HANDOFF.md). Kept for history.
 
 Read this first after the conversation is compacted. Written from live checks
 (git, AWS) at the time above. Trust order: the live system, then this file, then

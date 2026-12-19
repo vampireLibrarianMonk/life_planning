@@ -2,7 +2,7 @@
 
 Every failover test, its result and its loss count. The design is in
 [`STRATEGY.md`](STRATEGY.md). Long write-ups of older drills are in
-`next_steps/02_backlog.md`; sections 7 and 8 below hold the two latest.
+`next_steps/archive/02_backlog_through_2026-12-19.md`; sections 7 and 8 below hold the two latest.
 
 Last updated: 2026-12-19.
 
@@ -79,7 +79,9 @@ no test notices does not count as tested.
 See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't done.
 1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
    `scripts/cleanup_test_data.sh --delete`.
-2. S17, a true region loss: can't be simulated for App Runner; the closest
+2. **West's WAF**: add the 3 missing body-rule overrides, then upload a real
+   photo while west serves the site (backlog A1).
+3. S17, a true region loss: can't be simulated for App Runner; the closest
    substitutes are S6, S11 to S13 and S16, plus an operator check with every
    us-east-1 App Runner call failing (2026-12-19: `promote-west` still works).
 
@@ -111,6 +113,7 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-18 | A fake message to the events endpoint returned HTTP 500 | Probe after enabling | Check the topic first; bad certificate is 403 (PR #41) | fixed |
 | 12-19 | **No delivery event had ever updated a status** (SES sends `eventType`, the code read `notificationType`) | S22 baseline | Read both (PR #42) | fixed, proven (S22) |
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
+| 12-19 | **West's WAF blocks photo uploads that east allows** (3 of 4 body-rule COUNT overrides missing); drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`, both regions) | Backlog A1 | **open** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
 Accepted, not fixed: during fail-back both regions fail their health checks and

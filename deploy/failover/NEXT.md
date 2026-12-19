@@ -90,7 +90,13 @@ Load Balancer per region alone would more than double the bill.
 keep the whole failover design (Litestream, the fence, the owner record, Route 53);
 only the container platform and `failover_control.sh`'s App Runner calls change.
 
-## 5. Small items
+## 5. West's WAF differs from east's (found 2026-12-19)
+
+West's WAF overrides only one of the four body rules that east puts in COUNT, so
+a photo under 20 MB uploaded while the site runs on west can be blocked. The
+drills used tiny test images and didn't show it. Fix and test: backlog A1.
+
+## 6. Small items
 
 - **4 old email messages** stay "submitted": their events were stored before the
   `eventType` fix and labelled "unknown". They could be re-applied; nobody has asked.

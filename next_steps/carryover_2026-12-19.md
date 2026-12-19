@@ -81,8 +81,10 @@ Design: `deploy/failover/STRATEGY.md`. Results: `deploy/failover/TESTING.md`.
    about $0.20.
 4. The 4 email messages sent before PR #42 stay "submitted" (their events are stored
    as "unknown"; could be re-applied).
-5. `child_development.spec.js` has one failing Playwright test, also on `master`
-   before this week's changes. Not investigated.
+5. ~~`child_development.spec.js` failing.~~ Fixed 2026-12-19: three test-side
+   faults (an old button label, a walkthrough that assumed pre-activated data, and
+   per-test logins tripping the 10-per-5-minutes limit). Desktop suite: 41 passed,
+   0 failed, 6 read-only tests skipped unless `LP_RO_USER` is set.
 6. Backlog items not started: SMS Center (blocked on A2P 10DLC), Manager's Dashboard.
 
 ## Local files (outside the repo) for the owner to decide on

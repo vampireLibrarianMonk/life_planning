@@ -33,9 +33,15 @@ test.describe('Child Development walkthrough (screen capture)', () => {
     // The 30mo group must appear in the catalog (CDC crosswalk addition).
     await expect(page.getByText('~30 Months (2.5 years)')).toBeVisible()
 
-    // Open the 24mo age group (active on this profile).
+    // Open the 24mo age group, activating it if this profile hasn't yet. (It used
+    // to assume the group was already active, true only on a hand-used dev
+    // database; on a fresh test server it failed.)
     await page.getByRole('button', { name: /~24 Months/ }).click()
     await expect(page.getByRole('heading', { name: /~24 Months/ })).toBeVisible()
+    const addGroup = page.getByRole('button', { name: 'Add this age group' })
+    if (await addGroup.isVisible().catch(() => false)) {
+      await addGroup.click()
+    }
     await shot(page, '03-cd-24mo-detail-top')
 
     // Legend renders as bullets with the three marks.

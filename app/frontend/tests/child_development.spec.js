@@ -45,8 +45,9 @@ test.describe('Child Development section', () => {
     // A known 12mo objective should render under its domain (wait for seed+load).
     await expect(page.getByText('peekaboo or pat-a-cake', { exact: false })).toBeVisible({ timeout: 15000 })
 
-    // Mark the first objective "practicing".
-    await page.getByRole('button', { name: 'practicing' }).first().click()
+    // Mark the first objective "doing" (renamed from "practicing" in 9c9bef9;
+    // this test still looked for the old label and had failed since then).
+    await page.getByRole('button', { name: 'doing', exact: true }).first().click()
 
     // Add a custom objective under the first domain.
     await page.getByRole('button', { name: '+ Add your own' }).first().click()

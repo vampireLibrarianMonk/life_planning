@@ -99,3 +99,11 @@ The unit tests had passed because they were written with the wrong shape. The
 new tests use the field names copied from a real stored event. The four
 existing messages keep their "submitted" status (their events are stored, and
 can be re-applied if wanted).
+
+## 5. Proven in production (2026-12-19)
+
+- **Standby logout (S21):** a copy of a cookie logged out on the standby was
+  refused at once; the revocation was applied by the promoted west at boot and
+  survived fail-back (east's `token_version` 4).
+- **Events from west (S22):** mail sent from the promoted west reached
+  "delivered" through the us-west-2 topic; no failed deliveries in either topic.

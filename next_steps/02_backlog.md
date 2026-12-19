@@ -15,13 +15,22 @@ East's WAF puts four AWS Common Rule Set body rules in COUNT mode
 (binary JPEG bytes look like XSS/SQLi; 2026-11-22). **West's WAF has only
 `SizeRestrictions_BODY` in COUNT** (checked 2026-12-19 with `wafv2 get-web-acl`).
 So while the site runs on west, a photo under 20 MB, which goes through the app
-rather than straight to S3, can be blocked with 403. The failover drills used
-68-byte test images, which don't trip those rules, so they didn't show it.
+rather than straight to S3, can be blocked with 403. **Proven 2026-12-19** with
+an unauthenticated POST to each region of a body containing `<script>`: east
+answered 401 (reached the app), west answered 403 (WAF). Bodies with SQL or URL
+patterns got through on both, so only the XSS rule is shown to differ. The
+failover drills used 68-byte test images, which don't trip those rules.
 
 - Fix: add the same three overrides to west's ACL. Capture before/after JSON and
   a rollback command; it's a live security-control change, so get a go-ahead.
 - Then add a drill check: upload a real phone photo while west serves the site.
 - The longer-term item (A2) replaces global COUNT with a scoped exception.
+
+### A1b. Upload test series (planned 2026-12-19)
+
+`deploy/failover/UPLOAD_TESTS.md`: scenarios U1 to U17 for photos and videos on
+both regions, plus the `deploy/drill/upload_drill.py` tool it needs (not built).
+Phases 0 and 1 change no traffic; phase 2 is one planned failover.
 
 ### A2. Scope the WAF body-rule exception to the upload routes
 
@@ -30,6 +39,16 @@ coverage of the whole app. Design and test, in both regions, a scope-down so the
 rules stay BLOCK everywhere except the exact upload endpoints. Reconcile
 `deploy/SECURITY_REVIEW.md` (line 408 still calls this pending). Don't restore
 global BLOCK; it broke uploads.
+
+### A5. A stuck video upload can't be retried (found 2026-12-19)
+
+`initiate_upload` creates a pending row with a unique `dedupe_key`. If the
+browser closes or a failover cuts the upload before `finalize`, the row stays,
+and the next attempt with the same file gets 409 "An identical upload is already
+in progress." Nothing lists or expires pending rows. Reproduced locally with a
+throwaway test. Fix: let a retry replace a pending row older than the presign
+TTL (3,600 s), abort its S3 session, and add a lifecycle rule that aborts
+incomplete multipart uploads. Backend tests first, mutation-checked.
 
 ### A3. Delete the failover test data (after 2026-12-25 11:55 UTC)
 
@@ -64,7 +83,7 @@ the Email Center, same disclosure rules, consent gating, per-recipient sends.
 origination number); carrier approval takes days. No registration exists
 (`pinpoint-sms-voice-v2 describe-registrations`: 0, 2026-12-19).
 
-### C2. A true region-loss test
+### C2. A true region-loss test (S17): closed, cannot be done
 
 Can't be simulated for App Runner. Why, and what stands in for it:
 `deploy/failover/NEXT.md` section 2.

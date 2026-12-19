@@ -15,6 +15,7 @@ import hashlib
 import io
 import math
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -96,6 +97,51 @@ def _multipart_dedupe_key(part_checksums: list[str]) -> str:
         digest.update(checksum.encode("ascii"))
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def _pending_media_with_hash(
+    db: Session, profile_id: int, content_hash: str
+) -> ProfileMedia | None:
+    return (
+        db.query(ProfileMedia)
+        .filter(
+            ProfileMedia.profile_id == profile_id,
+            ProfileMedia.dedupe_key == content_hash,
+            ProfileMedia.deleted_at.is_(None),
+            ProfileMedia.status == "pending",
+        )
+        .first()
+    )
+
+
+def _retire_abandoned_pending(db: Session, pending: ProfileMedia, user: User) -> bool:
+    """Free the duplicate guard held by an upload that never finished.
+
+    A browser closed, a phone lost signal, or a failover cut the upload after
+    `initiate` but before `finalize`. The pending row keeps the unique dedupe
+    key, so without this the same file could never be uploaded again (409).
+
+    The same user starting the same file again takes over their own attempt at
+    once. Another user's attempt is only replaced after the presigned URLs have
+    expired, because until then it may still be transferring. Taking over aborts
+    the S3 session, so a first tab still sending parts fails at finalize with a
+    clear error rather than writing a second copy.
+    """
+    age = (
+        datetime.now(UTC).replace(tzinfo=None) - (pending.created_at or datetime.min)
+    ).total_seconds()
+    if pending.owner_id != user.id and age < config.PRESIGN_TTL_SECONDS:
+        return False
+    if pending.multipart_upload_id:
+        try:
+            get_storage().abort_multipart_upload(pending.storage_key, pending.multipart_upload_id)
+        except Exception:  # noqa: BLE001 - the session may live in the other region's bucket
+            pass
+        pending.multipart_upload_id = None
+    pending.status = "failed"
+    pending.dedupe_key = None
+    db.commit()
+    return True
 
 
 def _ready_media_with_hash(db: Session, profile_id: int, content_hash: str) -> ProfileMedia | None:
@@ -287,6 +333,9 @@ def initiate_upload(
             method="existing",
             reused=True,
         )
+    abandoned = _pending_media_with_hash(db, profile_id, content_hash)
+    if abandoned is not None:
+        _retire_abandoned_pending(db, abandoned, current_user)
     storage_key = f"{uuid.uuid4().hex}_{req.filename}"
     media = ProfileMedia(
         profile_id=profile_id,

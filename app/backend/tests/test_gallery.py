@@ -721,3 +721,121 @@ def test_print_preview_is_a_bounded_authenticated_derivative(ctx):
     with pytest.raises(HTTPException) as cross_profile:
         gallery.print_preview(b, photo.id, db=db, _=admin)
     assert cross_profile.value.status_code == 404
+
+
+# --- Abandoned direct uploads must not block a retry ------------------------
+
+
+def _fake_multipart(monkeypatch, gallery, aborted):
+    class MultipartStorage:
+        def create_multipart_upload(self, key, content_type):
+            return f"upload-{len(aborted)}-{key[:6]}"
+
+        def presigned_part_url(self, key, upload_id, part_number, checksum_sha256):
+            return f"https://storage.example/{part_number}"
+
+        def abort_multipart_upload(self, key, upload_id):
+            aborted.append((key, upload_id))
+
+        def delete(self, key):
+            return None
+
+        def object_size(self, key):
+            return None  # nothing was uploaded
+
+    monkeypatch.setattr(gallery.config, "IS_AWS", True)
+    monkeypatch.setattr(gallery, "get_storage", lambda: MultipartStorage())
+
+
+def _video_req(size=40 * 1024 * 1024):
+    from schemas import UploadInitiateRequest
+
+    return UploadInitiateRequest(
+        filename="clip.mp4",
+        content_type="video/mp4",
+        size_bytes=size,
+        part_checksums=_part_checksums(size),
+    )
+
+
+def test_same_user_can_retry_an_abandoned_video_upload(ctx, monkeypatch):
+    """Browser closed after initiate: the same file must upload again at once."""
+    gallery, models, storage, db, a, b, admin, ro = ctx
+    aborted = []
+    _fake_multipart(monkeypatch, gallery, aborted)
+    first = gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    second = gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    assert second.method == "multipart"
+    assert second.media_id != first.media_id
+    # The abandoned S3 session was aborted, so its parts stop costing storage.
+    assert [k for k, _ in aborted] == [first.storage_key]
+    old = db.get(models.ProfileMedia, first.media_id)
+    assert old.status == "failed" and old.dedupe_key is None and old.multipart_upload_id is None
+
+
+def test_a_fresh_pending_upload_by_another_user_is_not_taken_over(ctx, monkeypatch):
+    """Someone else's upload may still be transferring; keep refusing until the URLs expire."""
+    gallery, models, storage, db, a, b, admin, ro = ctx
+    aborted = []
+    _fake_multipart(monkeypatch, gallery, aborted)
+    gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    other = models.User(
+        username="other-parent",
+        hashed_password="x",
+        display_name="Other",
+        role=models.Role.admin,
+        id=9,
+    )
+    db.add(other)
+    db.commit()
+    with pytest.raises(HTTPException) as err:
+        gallery.initiate_upload(a, _video_req(), db=db, current_user=other)
+    assert err.value.status_code == 409
+    assert aborted == []
+
+
+def test_an_expired_pending_upload_by_another_user_is_taken_over(ctx, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    gallery, models, storage, db, a, b, admin, ro = ctx
+    aborted = []
+    _fake_multipart(monkeypatch, gallery, aborted)
+    first = gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    row = db.get(models.ProfileMedia, first.media_id)
+    row.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+        seconds=gallery.config.PRESIGN_TTL_SECONDS + 5
+    )
+    other = models.User(
+        username="other-parent",
+        hashed_password="x",
+        display_name="Other",
+        role=models.Role.admin,
+        id=9,
+    )
+    db.add(other)
+    db.commit()
+    second = gallery.initiate_upload(a, _video_req(), db=db, current_user=other)
+    assert second.method == "multipart" and second.media_id != first.media_id
+    assert len(aborted) == 1
+
+
+def test_an_abandoned_upload_never_appears_in_the_gallery(ctx, monkeypatch):
+    gallery, models, storage, db, a, b, admin, ro = ctx
+    _fake_multipart(monkeypatch, gallery, [])
+    gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    assert gallery.list_gallery(a, db=db) == []
+
+
+def test_a_stale_first_tab_cannot_finalize_after_takeover(ctx, monkeypatch):
+    """The first attempt was retired, so finishing it must not create a ready row."""
+    from schemas import UploadFinalizeRequest
+
+    gallery, models, storage, db, a, b, admin, ro = ctx
+    _fake_multipart(monkeypatch, gallery, [])
+    first = gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    gallery.initiate_upload(a, _video_req(), db=db, current_user=admin)
+    with pytest.raises(HTTPException):
+        gallery.finalize_upload(a, first.media_id, UploadFinalizeRequest(), db=db, _=admin)
+    assert db.get(models.ProfileMedia, first.media_id).status != "ready"
+    assert gallery.list_gallery(a, db=db) == []

@@ -45,10 +45,14 @@ global BLOCK; it broke uploads.
 `initiate_upload` creates a pending row with a unique `dedupe_key`. If the
 browser closes or a failover cuts the upload before `finalize`, the row stays,
 and the next attempt with the same file gets 409 "An identical upload is already
-in progress." Nothing lists or expires pending rows. Reproduced locally with a
-throwaway test. Fix: let a retry replace a pending row older than the presign
-TTL (3,600 s), abort its S3 session, and add a lifecycle rule that aborts
-incomplete multipart uploads. Backend tests first, mutation-checked.
+in progress." Nothing lists or expires pending rows. Reproduced locally.
+**Fixed on branch `fix/stale-pending-upload` (PR pending):** the same user
+retrying the same file takes over their own abandoned attempt at once; another
+user's attempt is replaced only after the presigned URLs expire (3,600 s). The
+takeover aborts the S3 session and marks the old row `failed`. Five tests,
+mutation-checked six ways. Both uploads buckets already abort incomplete
+multipart uploads after 7 days (`get-bucket-lifecycle-configuration`), so no
+lifecycle change is needed. Needs a deploy, then test U9 in production.
 
 ### A3. Delete the failover test data (after 2026-12-25 11:55 UTC)
 

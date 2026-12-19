@@ -70,7 +70,7 @@ traffic is not touched.
 | U6 | Upload `p-26m`. | Refused with the "too large" message; nothing stored. |
 | U7 | Upload `v-20m` and `v-40m` by the multipart path. | Finalizes; part count 3 and 5; SHA-256 of the download matches. |
 | U8 | Upload `v-dup` after `v-20m`. | Answered "existing" with the same id, no new object. |
-| U9 | **Abandon and retry.** Initiate `v-40m`, upload 2 parts, stop. Then upload the whole file again. | Today: **409 and stuck** (defect). After the fix: the retry succeeds and the abandoned S3 parts are cleaned up. |
+| U9 | **Abandon and retry.** Initiate `v-40m`, upload 2 parts, stop. Then upload the whole file again with the same login. | Before the fix: **409 and stuck**. After it: the retry succeeds at once, and `list-multipart-uploads` no longer shows the abandoned session. A second login retrying within an hour still gets 409; after an hour it succeeds. |
 | U10 | Delete a pending upload. | `list-multipart-uploads` for the bucket shows none left. |
 | U11 | Forged or wrong checksum on a part; finalize with a missing part. | S3 or the app refuses; no ready row. |
 | U12 | A read-only (grandparent) account tries to upload. | 403, nothing stored. |
@@ -98,9 +98,10 @@ the cost is one 5-minute read-only window.
 1. **Fix the two defects first**, each on its own branch and PR:
    - West WAF: add the missing overrides (backlog A1). Needs your go-ahead;
      before/after ACL JSON and a rollback command in the PR.
-   - Stale pending upload: let a retry replace a pending row older than the
-     presign TTL (3,600 s), abort its S3 session, and add a lifecycle rule for
-     abandoned parts. Backend tests first, mutation-checked.
+   - Stale pending upload: **code fixed** on `fix/stale-pending-upload` (the same
+     user takes over at once; another user after 3,600 s; the S3 session is
+     aborted). Needs merge and deploy. The buckets already abort incomplete
+     multipart uploads after 7 days, so no lifecycle change is needed.
 2. Build the test tool (below).
 3. Run Phase 0, then Phase 1, then Phase 2 in one planned failover, then Phase 3.
 4. Record each as U1 and up in `TESTING.md`; failures go in its defect table.

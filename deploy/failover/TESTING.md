@@ -67,10 +67,10 @@ guard whose removal no test notices does not count as tested.
 1. ~~Merge and deploy the owner record (PR #36), then run S16.~~ Done 2026-12-18, S16 PASS. Original plan: pause east,
    promote west, resume east unheld. Pass: east returns as a follower, the site
    stays on west, 0 lost, then `release-east` moves the site back.
-2. Choose the background check interval (1 s at about $1 a month per guard, or 5 s
-   at about $0.20, with a superseded container taking up to 5 s to stop).
+2. ~~Choose the background check interval.~~ Kept at 1 s (about $1 a month per guard); 5 s remains an option at about $0.20.
 3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; front-end and duplicate-email fixes deployed (PR #39). Follow-ups deployed (PR #40) and `enable-email-events-west` run 2026-12-18: west topic and SES destination live, both subscriptions confirmed with 71 retries (about 59 min), topic allow list on both services. Both proven in production on 2026-12-19 (S21, S22).
-4. Delete the test data in the DB buckets after 2026-12-24.
+4. Delete the test data in the DB buckets after 2026-12-24 (Object Lock retention ends).
+5. S17, a true region loss, is still not tested.
 
 ## 4. Defects found by testing
 

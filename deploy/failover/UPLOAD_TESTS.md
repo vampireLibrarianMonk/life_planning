@@ -72,7 +72,7 @@ traffic is not touched.
 | U9 | **Done 2026-12-19, passes** (`TESTING.md` section 9). **Abandon and retry.** Initiate `v-40m`, upload 2 parts, stop. Then upload the whole file again with the same login. | Before the fix: **409 and stuck**. After it: the retry succeeds at once, and `list-multipart-uploads` no longer shows the abandoned session. A second login retrying within an hour still gets 409; after an hour it succeeds. |
 | U10 | Delete a pending upload. | `list-multipart-uploads` for the bucket shows none left. |
 | U11 | Forged or wrong checksum on a part; finalize with a missing part. | S3 or the app refuses; no ready row. |
-| U12 | A read-only (grandparent) account tries to upload. | 403, nothing stored. **The app can't delete users, so this test leaves an account in production. Don't repeat it without the owner's approval; the unit tests (`test_gallery.py`, `test_upload_authz.py`) already cover this.** |
+| U12 | A read-only (grandparent) account tries to upload. | 403, nothing stored. **This test creates an account in production. The app now has a delete route (PR #54), but don't repeat U12 without the owner's approval; the unit tests (`test_gallery.py`, `test_upload_authz.py`) already cover it. If you do, delete the account in the same session.** |
 
 ### Phase 2. West after promotion (inside a planned failover)
 

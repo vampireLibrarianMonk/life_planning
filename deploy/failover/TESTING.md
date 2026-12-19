@@ -127,7 +127,7 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-19 | **No delivery event had ever updated a status** (SES sends `eventType`, the code read `notificationType`) | S22 baseline | Read both (PR #42) | fixed, proven (S22) |
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
 | 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
-| 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app has no way to list or delete users, and the one-off script that made it generated a password and did not keep it. Not removed by hand | U12 | `upload_drill.py` has no command that creates accounts. The account has a random password nobody holds; remove it with the owner's approval (backlog A6). Delete route built, not yet merged or deployed | **open, harmless** |
+| 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app had no way to list or delete users, and the one-off script that made it generated a password and did not keep it | U12 | Added the admin-only delete route (PR #54), deployed to both regions, and deleted the account through it the same day: users back to 9. `upload_drill.py` has no command that creates accounts | **fixed, verified in production** |
 | 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, deployed and verified in production (U9)** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
@@ -325,3 +325,23 @@ throwaway read-only account.
 **Not run:** U2 (west WAF logging is off, so a WAF block there can't be named;
 east's is on), U13 to U16 (inside a planned failover). The 20 MiB and 40 MiB
 videos used the multipart path; the real phone video is still backlog A4.
+
+## 11. The leftover account removed (2026-12-19, 16:40 to 17:30 EST)
+
+The delete-user route (PR #54, backlog A6) was merged, passed all four checks on
+`master`, and was deployed to both regions (image `20261219-214254`,
+`sha256:7f57db1fd2c3…`; east about 14 minutes, west about 10). Roles, owner record
+(E v7) and both health checks (6/6) were unchanged afterwards.
+
+On the live site, as the admin, four requests that must be refused were sent first:
+a wrong typed name (400), the caller's own id (409), Robert's account (409, "still
+referenced by profiles.user_id (1)"), and an id that doesn't exist (404). Nothing
+was deleted. A request with no login got 401.
+
+Then, after a restored copy showed id 10 was `drill-ro-530f98` (read-only, created
+2026-12-19 18:02 UTC), it was deleted: 204. Repeating the request gave 404.
+
+From a restored copy of east's replica afterwards (integrity `ok`, deleted after):
+**9 users** (ids 1 to 9, none named `drill-`), Robert's account still linked to his
+profile, 689 entries, media 4 ready and 37 deleted with none pending, contacts 1 to
+5. West stayed a healthy standby.

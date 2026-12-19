@@ -54,14 +54,13 @@ lifecycle change is needed.
 
 ### A4. Confirm a real phone video uploads (owner)
 
-**Also: 13 abandoned upload rows on Robert's profile** from the 2026-11-22 and
-11-23 troubleshooting (ids 12, 17, 20, 21, 22, 27 to 29, 34 to 38: the 56 MB
-`IMG_2513.mov`, `IMG_9404.mov`, a 67 MB mp4 and others, status `pending`). They
-never show in the gallery and hold no storage (their S3 sessions expired; the
-bucket has no incomplete uploads), but they were counted as "17 live" in earlier
-baselines. Left alone because profile 1 is off limits. With the retry fix, the
-owner re-uploading any of those files now works. Delete them only on the owner's
-say-so.
+**13 abandoned upload rows on Robert's profile: deleted 2026-12-19** with the
+owner's say-so (ids 12, 17, 20, 21, 22, 27 to 29, 34 to 38, left from the
+2026-11-22 and 23 troubleshooting). Each had no object in S3, and none was shown
+in the gallery. Soft-deleted through the app's delete route; the gallery still
+shows items 1, 11, 19 and 41. A record of the 13 rows is in
+`~/lp_pending_rows_20261219.json`. The owner can now re-upload those files, and
+the retry fix makes that work.
 
 
 Multipart upload shipped in 0.7.1 and two synthetic 40 MiB uploads finished in

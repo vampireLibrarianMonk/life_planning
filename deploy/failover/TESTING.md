@@ -272,4 +272,12 @@ the write fence refusing writes from the old container as designed.
 `ok`, deleted after): 689 entries, 41 media rows, contacts 1 to 5, 9 users, no
 rows for any other profile. **The earlier baseline "17 live" counted every
 undeleted row, including pending ones.** Precisely: 4 ready, **13 pending**, 24
-deleted. The 13 pending rows are abandoned uploads (see backlog A4).
+deleted. The 13 pending rows were abandoned uploads.
+
+**Cleanup, same day, with the owner's go-ahead.** The 13 pending rows (ids 12,
+17, 20, 21, 22, 27 to 29, 34 to 38) were soft-deleted through the app's delete
+route, after confirming none had an object in S3. The gallery still shows items 1,
+11, 19 and 41. From a restored copy afterwards (integrity `ok`): 41 media rows,
+**4 ready, 37 deleted, none pending**; 689 entries, contacts 1 to 5, 9 users, one
+profile. No incomplete multipart session in either uploads bucket. **This is the
+baseline to use from now on.**

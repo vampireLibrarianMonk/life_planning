@@ -72,11 +72,13 @@ Design: `deploy/failover/STRATEGY.md`. Results: `deploy/failover/TESTING.md`.
 
 ## Open items
 
-1. **Delete the test data in the DB buckets after 2026-12-24** (Object Lock 7-day
-   retention): prefixes `life_plan.db-livetest-*`, `writer-fence-*`,
-   `writer-owner-test/` (about 700 MiB, $0.015 a month). Never the paths production uses.
-2. **S17, a true region loss,** is not tested (drills pause App Runner; S3 and the
-   control plane stay up). The closest substitutes are the local blind and freeze tests.
+1. **Delete the test data after 2026-12-25 11:55 UTC** (Object Lock; checked
+   2026-12-19): `scripts/cleanup_test_data.sh` (dry run), then `--delete`. 1,032
+   objects, 682 MiB. The script never touches production paths or bypasses Object Lock.
+2. **S17, a true region loss,** can't be simulated for App Runner. Why, and the
+   substitutes: `deploy/failover/NEXT.md` section 2.
+2a. **App Runner is closed to new customers** (AWS notice, checked 2026-12-19);
+   existing accounts keep working. No effect today; see `NEXT.md` section 4.
 3. Background check interval: stays at 1 s (about $1 a month per guard). 5 s would be
    about $0.20.
 4. The 4 email messages sent before PR #42 stay "submitted" (their events are stored

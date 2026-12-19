@@ -1,6 +1,6 @@
 # Photo and video upload tests, both regions
 
-Status: **U1, U3 to U12 and U17 (east part) done 2026-12-19, all pass. Not run: U2, U13 to U16.** Results go in [`TESTING.md`](TESTING.md) as scenarios
+Status: **done 2026-12-19: U1, U3 to U17, all pass; U16 and U17 each found a defect (below). Not run: U2.** Results go in [`TESTING.md`](TESTING.md) as scenarios
 U1 and up. Run it with [`../drill/RUNBOOK.md`](../drill/RUNBOOK.md) for the
 failover steps.
 
@@ -81,16 +81,16 @@ the cost is one 5-minute read-only window.
 
 | # | Test | Pass means |
 |---|---|---|
-| U13 | On west as primary: repeat U5 to U8. | Same results as east. |
-| U14 | Files uploaded on **east** before the switch open on west. | All download with matching SHA-256 (replication lag matters; note it). |
-| U15 | A file uploaded on west, then `freeze-west`, `reconcile-to-east`, `release-east`. | After fail-back every west file opens on east with matching SHA-256. |
-| U16 | **Failover during a video upload.** Start `v-40m` on east; `hold-east` after part 2. | The upload fails visibly (not silently); retry after promotion works (needs the U9 fix). |
+| U13 | **Done 2026-12-19, passes.** On west as primary: repeat U5 to U8. | Same results as east. |
+| U14 | **Done, passes.** Files uploaded on **east** before the switch open on west. | All download with matching SHA-256 (replication lag matters; note it). |
+| U15 | **Done, passes.** A file uploaded on west, then `freeze-west`, `reconcile-to-east`, `release-east`. | After fail-back every west file opens on east with matching SHA-256. |
+| U16 | **Done, passes with a finding.** **Failover during a video upload.** Start `v-40m` on east; `hold-east` after part 2. | The upload fails visibly (not silently); retry after promotion works (needs the U9 fix). **Result:** finalize on west returned 409; the retry worked. The cut upload can't finish on the other region (`TESTING.md` section 4). |
 
 ### Phase 3. Cleanup (every run)
 
 | # | Test | Pass means |
 |---|---|---|
-| U17 | Teardown the throwaway profile. | The drill's media rows and S3 objects are gone from **both** uploads buckets; `list-multipart-uploads` is empty in both; Robert's data unchanged (689 entries, 41 media rows: 4 ready, 13 pending, 24 deleted). |
+| U17 | **Done, passes with a finding: west's bucket kept the drill's files (`TESTING.md` section 4, backlog A7).** Teardown the throwaway profile. | The drill's media rows and S3 objects are gone from **both** uploads buckets; `list-multipart-uploads` is empty in both; Robert's data unchanged (689 entries, 41 media rows: 4 ready, 13 pending, 24 deleted). |
 
 ## Order and gates
 
@@ -102,6 +102,8 @@ the cost is one 5-minute read-only window.
      after 7 days, so no lifecycle change was needed.
 2. Build the test tool (below).
 3. Run Phase 0, then Phase 1, then Phase 2 in one planned failover, then Phase 3.
+   **All done 2026-12-19.** U17 on a drill that crosses regions must also look at
+   **west's** bucket, because deletes aren't replicated to it.
 4. Record each as U1 and up in `TESTING.md`; failures go in its defect table.
 
 ## The tool
@@ -111,6 +113,8 @@ uses the same login, state file and throwaway profile, and refuses profile 1:
 - `make` writes the test files and a manifest of SHA-256 values.
 - `photo <file>` posts to `/gallery/`; `video <file>` runs initiate, part PUTs
   (with `x-amz-checksum-sha256`, as the browser does) and finalize.
+- `--pause-after N` with `--continue-file` holds a video after N parts until a file
+  exists, so a failover can be made in the middle of an upload (used for U16).
 - `--west-direct` (with `LP_WEST_HOST`, the west service's own host name) sends
   site requests to west without moving traffic; `--abandon-after N` stops after N
   parts. The session cookie is kept in `~/lp_upload_cookies.txt` (mode 600) and

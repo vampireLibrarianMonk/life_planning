@@ -15,14 +15,47 @@ other rules are unchanged. Verified by probing both regions (test U1,
 `deploy/failover/TESTING.md` section 9): the `<script>` body that got 403 on west
 now reaches the app, and the controls (query-string XSS, path traversal, no
 user-agent) still get 403. Before and after ACLs and a rollback script are in
-`~/lp_waf_20261219/` (mode 700); keep until the next review. **Still to show:** a
-real phone photo uploading on west while it is the primary (U13).
+`~/lp_waf_20261219/` (mode 700); keep until the next review. **Shown 2026-12-19 (U13):** a
+photo carrying `<script>`, SQL and URL text uploaded on west as primary. A real phone
+photo is still untested (A4).
 
-### A1b. Upload test series (planned 2026-12-19)
+### A1b. Upload test series: DONE 2026-12-19, two findings open
 
-`deploy/failover/UPLOAD_TESTS.md`: scenarios U1 to U17 for photos and videos on
-both regions, plus the `deploy/drill/upload_drill.py` tool it needs (not built).
-Phases 0 and 1 change no traffic; phase 2 is one planned failover.
+`deploy/failover/UPLOAD_TESTS.md`: U1 and U3 to U17 pass on both regions, with the
+`deploy/drill/upload_drill.py` tool. Not run: U2 (west's WAF logging is off). Results:
+`TESTING.md` sections 9, 10 and 12. The run found A7 and A8 below.
+
+### A7. Deleted files stay in west's uploads bucket (found 2026-12-19)
+
+Deleting a photo or a profile removes the file from the bucket of the region that
+served the request. Replication runs east to west and does not copy deletes
+(`DeleteMarkerReplication` is Disabled), and west's bucket isn't replicated back, so
+**west keeps every file that was deleted on east.** Measured: after the drill's
+teardown east held none of the drill's files and west held 16 (about 254 MiB); and
+**22 of Robert's 37 deleted media files are still in west's bucket**, none in east's.
+Nothing links to them, but they stay readable by key to anyone with bucket access,
+which matters for a delete that is meant to be final. Cost is negligible.
+
+- Decide first: should a delete be final everywhere? If yes, either replicate delete
+  markers (also needs a rule for the file west's own writes create), or make the app
+  delete from both buckets, or sweep west's bucket for files no row references.
+- A sweep is the least risky: list west's keys, drop every key that no row in east's
+  data references and that is older than a day, with a dry run and a saved list. This
+  run saved today's orphans in `~/lp_west_orphans_20261219.json` (17 keys, 254 MiB).
+  18 older orphans exist too (small test PNGs and old avatars); look at those before
+  deleting anything.
+- Don't touch Object Lock or versioning: the bucket has versioning on, so a delete
+  leaves a recoverable version for the lifecycle's 60 days.
+
+### A8. A video cut by a failover can't finish on the other region (found 2026-12-19)
+
+Test U16: the browser sends the remaining parts to the S3 bucket named in its
+presigned URLs (east's), then asks the site to finalize. After a failover the site is
+west, which completes sessions in west's own bucket and returns 409. The upload fails
+visibly and a retry works; nothing wrong is stored. 3 of 5 parts were wasted, and the
+session in east's bucket stays until S3 drops it after 7 days. Accepted for now. A
+fix would be for the app to remember which bucket made the session, or for the
+browser to say "upload failed, try again" instead of showing the raw 409.
 
 ### A2. Scope the WAF body-rule exception to the upload routes
 

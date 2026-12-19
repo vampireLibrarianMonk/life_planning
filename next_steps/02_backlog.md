@@ -46,24 +46,16 @@ mutation-checked six ways. Both uploads buckets already abort incomplete
 multipart uploads after 7 days (`get-bucket-lifecycle-configuration`), so no
 lifecycle change is needed.
 
-### A6. Remove a leftover test account: route built, needs merge, deploy, use
+### A6. Remove a leftover test account: DONE 2026-12-19
 
-The upload test U12 created the read-only user `drill-ro-530f98` in production
-(users 9 to 10). Nobody holds its password and nothing references it (checked
-against all 8 tables that point at users). It was made by a one-off script, not by
-`upload_drill.py`.
-
-**Built on `feat/delete-user-route` (PR pending):** admin-only
-`DELETE /api/auth/users/{id}?confirm_username=<name>`. It refuses yourself, the
-last admin, a wrong typed name, and any user that a row still points at (found from
-the schema, so new tables are covered). Ten tests, mutation-checked eight ways.
-Run against a restored copy of the real data, it refused Robert (his profile points
-at him) and the caller, and removed the drill account. **It also removed Sara,
-Terrie, `admin-readonly` and Pedro in that copy**, because nothing references them:
-the typed username is the only protection for those accounts. This is the first
-piece of Manager's Dashboard item B1; the list, edit and invite parts are not built.
-After merge and deploy: delete user 10 with it, then record the user count (back to
-9).
+The upload test U12 left the read-only user `drill-ro-530f98` in production. The
+admin-only `DELETE /api/auth/users/{id}?confirm_username=<name>` route (PR #54) was
+deployed and used to delete it; users are back to 9 (`TESTING.md` section 11). The
+route refuses yourself, the last admin, a wrong typed name, and any user a row still
+points at. **It does not protect accounts that nothing references** (Sara, Terrie,
+Pedro and others): the typed username is their only guard. The owner chose that over
+a stronger guard on 2026-12-19. It is the first piece of B1; the list, edit and
+invite parts are not built.
 
 ### A3. Delete the failover test data (after 2026-12-25 11:55 UTC)
 

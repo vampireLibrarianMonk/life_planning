@@ -37,8 +37,9 @@ documents, then `next_steps/archive/`.
 - **Keep contacts id 1 "Prod live test" and id 3 "Terrie Flanigan".**
 - Copies of real data only in `mktemp -d` with `umask 077`; delete them after.
 - After any production drill, check Robert's data in a restored copy: **689
-  entries, 41 media rows (4 ready, 13 pending, 24 deleted), contacts 1 to 5, 9
-  users**. (Earlier notes said "17 live"; that counted the 13 pending rows.)
+  entries, 41 media rows (4 ready, 37 deleted, none pending), contacts 1 to 5, 9
+  users**. (Notes before 2026-12-19 said "17 live"; that counted 13 abandoned
+  pending rows, which the owner had deleted that day.)
 
 **Tooling habits that prevented real mistakes**
 - Long AWS operations: run with `setsid … & disown`, log to a file, poll in

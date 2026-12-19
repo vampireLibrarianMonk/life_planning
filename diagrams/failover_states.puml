@@ -18,7 +18,8 @@ note right of E
 end note
 
 note right of W
-  West: writer after a 25 s drain.
+  West: writer (a 25 s drain applies only if
+  it boots within 25 s of the change).
   East returning: read-only follower
   of west, /api/health 503 so
   Route 53 keeps the site on west.

@@ -1,131 +1,141 @@
 # Failover testing: what has been tested, and the status
 
-The record of every failover test, newest design first. The strategy itself is
-in [`STRATEGY.md`](STRATEGY.md). Detailed write-ups of each drill stay in
-`next_steps/02_backlog.md`. This file is the index and the scoreboard.
+Every failover test, its result and its loss count. The design is in
+[`STRATEGY.md`](STRATEGY.md). Long write-ups of older drills are in
+`next_steps/02_backlog.md`; sections 7 and 8 below hold the two latest.
 
-Last updated: 2026-12-19 (S21 and S22 in production).
-
-**Status words used here**
+Last updated: 2026-12-19.
 
 | Status | Meaning |
 |---|---|
-| **PASS (prod)** | Run against production on the current design and passed |
-| **PASS (live)** | Real S3 and the real image, in local containers; not yet in production |
+| **PASS (prod)** | Run against production on the current design |
+| **PASS (live)** | Real S3 and the real image, in local containers |
 | **PASS (unit)** | Automated tests only |
-| **FAIL** | Ran and showed a defect; see "Fixed by" |
-| **NOT RUN** | Planned, not yet done |
-| **SUPERSEDED** | Passed on a design that no longer exists |
+| **FAIL → fixed** | Showed a defect; the fix is listed in section 4 |
+| **NOT RUN** | Planned |
 
-Every PASS needs a loss count. "No acknowledged write lost" means the drill
-harness wrote through the public site, logged every write the site confirmed
-(HTTP 201 or 200), and found every one of them afterwards.
+"0 lost" means the drill harness wrote through the public site every 2 s,
+logged every write the site confirmed (HTTP 201), and found all of them after
+fail-back (`drill.py verify`).
 
-## 1. Scoreboard: current design
+## 1. Scoreboard
 
-| # | Scenario | Status | Last run | Result |
+### In production
+
+| # | Scenario | Status | Date | Result |
 |---|---|---|---|---|
-| S1 | Planned failover east → west (`hold-east`, `promote-west`) under continuous writes | **PASS (prod)** | 2026-12-16 | 2 cycles, 0 lost of 638; read-only about 4 to 5 min per switch |
-| S2 | Fail-back west → east (`freeze-west` → `reconcile-to-east` → `release-east` → `demote-west`) | **PASS (prod)** | 2026-12-16 | 0 lost; read-only about 9 min each time; `reconcile-to-east` never aborted |
-| S3 | Second cycle on the new prefix left by the first fail-back | **PASS (prod)** | 2026-12-16 | Worked unchanged |
-| S4 | Restart of the writer region under writes (write fence) | **PASS (prod)** | 2026-12-16 | West restarted while promoted: 25 refused with 503 over 72 s, 0 lost. Old container fenced 2 s after the new claim. |
-| S5 | Uploads across failover and fail-back | **PASS (prod)** | 2026-12-16 | Photos uploaded on east and on west all open from east afterwards |
-| S6 | Unplanned loss of east (`pause-service`), promote from west's copy | **PASS (prod)** | 2026-12-17 | 0 of 73 lost. 139 s to the site moving; about 5.5 min to the first write on west. Graceful pause: best case. |
-| S7 | **East returns by itself after S6** | **FAIL (prod)**, fixed | 2026-12-17 | Split brain: east came back as a second primary, the site moved back to it after about 3 min, **12 writes lost**. Re-run as S16 with the owner record: PASS. |
-| S8 | East returns while the owner record says W | **PASS (live)** | 2026-12-17 | Boots as read-only follower of west's data, `/api/health` 503 `not_owner`, writes 503, serves west's data |
-| S9 | Full cycle with the record: W → N → copy → E (the all-clear) | **PASS (live)** | 2026-12-17 | East returns as writer with all of west's writes and none of the refused ones; old west stays refused |
-| S10 | Record changes while east is under load (3 runs) | **PASS (live)** | 2026-12-17 | East refuses 2.0 to 2.4 s after the change; 0 lost on west (44 to 46 acknowledged per run) |
-| S11 | Blind east: all network cut while it is the writer | **PASS (live)** | 2026-12-17 | Refuses writes from about 5 s, health 503 from about 15 s, **recovers on its own** within 2 s of the network returning, 0 HTTP 500 |
-| S12 | Blind to the record only, still writing its own data, drain 25 s | **PASS (live)** | 2026-12-17 | 76 acknowledged, 0 lost. With the drain at 0 s: 27 lost (proves the drain is required). |
-| S13 | Frozen east (`docker pause` 30 s across the takeover) | **PASS (live)** | 2026-12-17 | First write after waking refused within 0.05 s; nothing landed |
-| S14 | Owner record unreadable at boot | **PASS (live)** | 2026-12-17 | Gate waits, then the container exits (code 77); the app never starts as a writer |
-| S15 | West deployed before the record is written (wrong order) | **FAIL (live), on purpose** | 2026-12-17 | 22 lost. Shows the order in `promote-west` matters; the tool writes the record first. |
-| S16 | **Owner record in production: unplanned loss of east, east returns unheld, fail-back** | **PASS (prod)** | 2026-12-18 | **0 lost of 375.** East returned as a read-only follower of west (`not_owner`, 503) and the site **stayed on west for the full 6 min watched**. Fail-back with east never held: record W → N → E. Section 7. |
-| S17 | Real loss of the us-east-1 region (S3 and App Runner API unreachable) | **NOT RUN** | | Can't be done safely in this account; S11 and S12 are the closest substitutes |
-| S18 | Sessions and password changes across regions (Drill B) | **PASS (live)**, 1 accepted gap | 2026-12-18 | A session from east works on west. After a password change on east, west accepted the **old password and old session for 6 to 11 s** (the follow interval), then refused both. Restart does not reset a changed password. **Logout on the standby does not revoke the token** (a copy kept working in both regions): accepted, documented. |
-| S19 | Email during failover (Drill C) | **FAIL (unit) → fixed**; events gap open | 2026-12-18 | **Duplicate send reproduced**: a refused commit after SES accepted the mail rolled back its idempotency key and the retry mailed the recipient again. Fixed by committing before sending (2 tests, mutation-checked). Delivery events still reach only us-east-1 (status display only: SES's own bounce and complaint suppression is on in both regions). |
-| S20 | What the user sees during a switch (Drill D) | **FAIL (live) → fixed** | 2026-12-18 | Browser test against a real standby: the save got 503, **the form closed and nothing was shown**; 45 of 63 write helpers ignore errors. Now every refused write shows "switching servers... NOT saved", and the four entry forms keep the typed text. |
-| S21 | **Logout on the standby, in production** | **PASS (prod)** | 2026-12-19 | While the site was on the west standby, a logout made a copy of the cookie fail (401) on the standby. The standby wrote `revocations/1.json` (revoked through tv 2); promoted west applied it at boot ("applied 1 standby logout(s)"); after fail-back east's `token_version` is 4, so the old token stays dead in both regions. |
-| S22 | **Email sent from a promoted west gets its delivery status, in production** | **PASS (prod)** | 2026-12-19 | Mail sent from west primary reached **"delivered"** at once through the new us-west-2 topic (2 published, 2 delivered, 0 failed); a baseline from east also reached "delivered" in 5 s. Both statuses survived fail-back. |
+| S1 | Planned failover (`hold-east`, `promote-west`) under writes | **PASS (prod)** | 12-16 | 2 cycles, **0 of 638 lost**; read-only about 4 to 5 min per switch |
+| S2 | Fail-back (`freeze-west` → `reconcile-to-east` → `release-east` → `demote-west`) | **PASS (prod)** | 12-16 | 0 lost; read-only about 9 min |
+| S3 | Second cycle on the prefix left by the first fail-back | **PASS (prod)** | 12-16 | Worked unchanged |
+| S4 | Writer restarted under writes (write fence) | **PASS (prod)** | 12-16 | Old container fenced 2 s after the new claim; 25 saves got 503 over 72 s; 0 lost |
+| S5 | Uploads across failover and fail-back | **PASS (prod)** | 12-16 | Photos uploaded on east and on west all open afterwards |
+| S6 | Unplanned loss of east (`pause-service`), promote from west's copy | **PASS (prod)** | 12-17 | 0 of 73 lost; 139 s to the site moving, about 5.5 min to the first write on west |
+| S7 | East returns by itself after S6 (before the owner record) | **FAIL → fixed** | 12-17 | Split brain: east became a second primary and took the site back; **12 lost** |
+| S16 | Same as S6 + S7 with the owner record | **PASS (prod)** | 12-18 | East returned as a follower; **site stayed on west**; **0 of 375 lost**. Section 7. |
+| S21 | Logout on the standby | **PASS (prod)** | 12-19 | A copy of the logged-out cookie: 401 on the standby, and still refused on east after fail-back. Section 8. |
+| S22 | Email from a promoted west gets its delivery status | **PASS (prod)** | 12-19 | "delivered" through the us-west-2 topic; 0 failed deliveries; **0 of 380 lost**. Section 8. |
+
+### In local containers against real S3
+
+| # | Scenario | Status | Date | Result |
+|---|---|---|---|---|
+| S8 | East returns while the record says W | **PASS (live)** | 12-17 | Read-only follower of west's data, health 503 `not_owner`, saves 503 |
+| S9 | Full cycle W → N → copy → E | **PASS (live)** | 12-17 | East back with all of west's writes and none of the refused ones |
+| S10 | Record changes while east is under load (3 runs) | **PASS (live)** | 12-17 | East refuses 2.0 to 2.4 s after the change; 0 lost |
+| S11 | All network cut while east is the writer | **PASS (live)** | 12-17 | Refuses from about 5 s, health 503 from about 15 s, recovers by itself; 0 HTTP 500 |
+| S12 | East blind to the record only, still writing its own data | **PASS (live)** | 12-17 | 0 lost with the 25 s drain; **27 lost with no drain** |
+| S13 | East frozen 30 s (`docker pause`) across the takeover | **PASS (live)** | 12-17 | First save after waking refused within 0.05 s |
+| S14 | Record unreadable at boot | **PASS (live)** | 12-17 | Gate retries, then the container exits; never starts as a writer |
+| S15 | West deployed before the record (wrong order, on purpose) | **FAIL**, as intended | 12-17 | 22 lost: proves `promote-west`'s order matters |
+| S18 | Sessions and password changes across regions | **PASS (live)** | 12-18 | Sessions carry across; old password accepted on the standby for 6 to 11 s after a change |
+| S19 | Email when a save is refused mid-send | **FAIL → fixed** | 12-18 | The same email was sent twice; fixed by recording the send first |
+| S20 | What a user sees saving on a read-only site (browser) | **FAIL → fixed** | 12-18 | The form closed and nothing was shown; now a "NOT saved" message and the text is kept |
+
+### Not yet tested
+
+| # | Scenario | Why not |
+|---|---|---|
+| S17 | A true loss of the us-east-1 region (S3 and the App Runner API unreachable) | Can't be done safely in this account; S11 to S13 are the closest substitutes |
 
 ## 2. Automated tests and proofs
 
+A mutation check breaks a guard on purpose and confirms some test fails. A guard
+no test notices does not count as tested.
+
 | What | Where | Status |
 |---|---|---|
-| Owner record unit tests (boot decisions, races, lease, freeze, clock jumps, caching, gate, HTTP) | `app/backend/tests/test_writerowner.py`, 30 tests | **PASS (unit)**, 25 mutants each caught |
-| Write fence unit tests, including the background check | `app/backend/tests/test_writefence.py`, 13 tests | **PASS (unit)**, 5 new mutants each caught |
-| Standby refuses writes, serves reads | `app/backend/tests/test_standby_role.py` | **PASS (unit)** |
-| Exhaustive model of all interleavings (about 30,000 states per policy) | `deploy/design/owner_model.py` (23 s) | Current design passes all 5 properties; today's production design fails 4, matching S7 |
-| Overlap of two writer containers on real S3 (fence) | real S3, local containers | **PASS (live)** 2026-12-15, 0 lost in 5 runs; with the drain removed, 3 lost |
-| Litestream 0.5.21 follow, cross-region seed, writer | real east replica | **PASS (live)** 2026-12-16 |
+| Owner record: boot decisions, races, lease, freeze, clock jumps, caching, gate, HTTP | `tests/test_writerowner.py`, 30 tests | **PASS (unit)**; 25 mutants each caught |
+| Write fence, including the background check | `tests/test_writefence.py`, 13 tests | **PASS (unit)**; mutants caught |
+| Standby refuses saves, serves reads | `tests/test_standby_role.py`, 11 tests | **PASS (unit)** |
+| Standby logout revocation | `tests/test_revocations.py`, 10 tests | **PASS (unit)**; 11 mutants each caught |
+| SES events: signature, topic allow list, real `eventType` shape | `tests/test_email_events.py`, 19 tests | **PASS (unit)** |
+| Email sent once when a save is refused mid-send | `tests/test_email_send_commit_order.py`, 2 tests | **PASS (unit)** |
+| Read-only save in a browser | `app/frontend/tests/drill_d_readonly.spec.js` (needs a read-only server) | **PASS (live)** |
+| Exhaustive model of every interleaving (about 30,000 states per design) | `deploy/design/owner_model.py`, 23 s | The live design passes all 5 properties; the design before the owner record fails 4, matching S7 |
+| Two writer containers overlapping on real S3 | local containers | **PASS (live)**, 0 lost in 5 runs; 3 lost with the drain removed |
 
-The mutation checks deliberately break each guard and confirm a test fails. A
-guard whose removal no test notices does not count as tested.
+## 3. Open items
 
-## 3. Open items, in order
-
-1. ~~Merge and deploy the owner record (PR #36), then run S16.~~ Done 2026-12-18, S16 PASS. Original plan: pause east,
-   promote west, resume east unheld. Pass: east returns as a follower, the site
-   stays on west, 0 lost, then `release-east` moves the site back.
-2. ~~Choose the background check interval.~~ Kept at 1 s (about $1 a month per guard); 5 s remains an option at about $0.20.
-3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; front-end and duplicate-email fixes deployed (PR #39). Follow-ups deployed (PR #40) and `enable-email-events-west` run 2026-12-18: west topic and SES destination live, both subscriptions confirmed with 71 retries (about 59 min), topic allow list on both services. Both proven in production on 2026-12-19 (S21, S22).
-4. Delete the test data in the DB buckets after 2026-12-24 (Object Lock retention ends).
-5. S17, a true region loss, is still not tested.
+1. Delete the test data in the DB buckets after 2026-12-24, when Object Lock
+   retention ends (prefixes `life_plan.db-livetest-*`, `writer-fence-*`,
+   `writer-owner-test/`; about 700 MiB).
+2. S17, a true region loss, is untested.
 
 ## 4. Defects found by testing
 
-Every one of these was found by a test, not by a user.
+Every one was found by a test or drill, none by a user. Oldest first.
 
-| Found | Defect | Found by | Fixed by | Status |
+| Found | Defect | Found by | Fix | Status |
 |---|---|---|---|---|
-| 2026-10-21 | A health check on an unknown path still returns 200 (the SPA catch-all) | Drill | `HEALTH_FORCE_FAIL` switch | fixed |
-| 2026-10-27 | West ran stale code after deploys | Drill | Deploy by digest to both regions | fixed 2026-10-31 |
-| 2026-12-11 | West was a second writer on stale data, not a follower | Investigation | `DB_ROLE=standby` follower (PR #25) | fixed, enabled 2026-12-13 |
-| 2026-12-14 | Fail-back left the site read-only about 10 min | S2 | Release east before demoting west (PR #26) | fixed |
-| 2026-12-15 | East's health check measured west (it checked the public name) | Thorough drill | Each check targets its own host | fixed |
-| 2026-12-15 | Promotion reused a prefix and seeded day-old data | Thorough drill | New prefix per promotion (PR #27) | fixed |
-| 2026-12-15 | 38 writes reached west after the fail-back copy | Thorough drill | `freeze-west` before copying (PR #27) | fixed |
-| 2026-12-15 | Restart of a writer lost 20 writes (two containers) | Thorough drill | Write fence (PR #29) | fixed, deployed |
-| 2026-12-16 | Drill photo was de-duplicated, so the west upload stored nothing | S5 | Unique photo per upload (PR #30) | fixed |
-| 2026-12-17 | `verify` counted the previous drill's records as lost | S6 | Ignores records older than the profile (PR #34) | fixed |
-| 2026-12-17 | **Returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | fixed, verified in prod (S16) |
-| 2026-12-17 | **Dead network → every request HTTP 500** (fence read S3 inside the commit, SQLite lock held) | S11 | Background check in both guards (PR #36) | deployed 2026-12-18 |
-| 2026-12-17 | Operator CLI failed on Python 3.10 (`datetime.UTC`) | Live tests | Python-version-safe UTC (PR #36) | fixed |
-| 2026-12-18 | **A save during a switch silently disappeared** (form closed, no message; 45 of 63 write helpers ignore errors) | S20 | Global 503 toast; entry forms keep their text (PR #39) | fixed, deployed 2026-12-18 |
-| 2026-12-18 | **Email could be sent twice** if write access was lost after SES accepted it | S19 | Commit the send claim before calling SES (PR #39) | fixed, deployed 2026-12-18 |
-| 2026-12-18 | The SES events endpoint accepted a validly signed message from ANY SNS topic | Design review for S19 | Topic allow list `EMAIL_EVENTS_TOPIC_ARNS` (PR #40) | deployed and enabled 2026-12-18 |
-| 2026-12-19 | **`reconcile-to-east` aborted a correct fail-back**: a Litestream compaction file (level 2, no new transactions) appeared in west's frozen prefix 3 min after the last write, written by the replaced container | S21/S22 drill | Ignore late compaction files whose transactions are already copied; still abort on any new level-0 file or transaction past the copy | fixed, not deployed |
-| 2026-12-19 | **No SES event ever updated a message's status in production.** SES configuration-set publishing sends `eventType: "Delivery"`; the app read only `notificationType`, so all 4 real events were stored as "unknown" and all 4 messages stayed "submitted". Every unit test used the wrong shape. | S19 drill baseline (one real email to the owner) | Read `eventType` or `notificationType`, lower-cased; tests now use the shape copied from a real stored event | fixed (PR #42), verified in prod (S22) |
-| 2026-12-18 | **A fake message to the events endpoint returned HTTP 500** (the unfetchable certificate escaped the verifier), and the topic was checked only after fetching a certificate | Probe of the live endpoint after enabling | Reject unfetchable certificates with 403; check the topic first (PR #41) | fixed, deployed 2026-12-18 |
-| 2026-12-18 | West accepts the old password for up to the follow interval (11 s seen) after a change on east | S18 | Accepted: bounded by the 15 s follow; documented | accepted |
-| 2026-12-18 | Logout on the standby does not revoke the token in either region | S18 | Standby logout recorded in S3 and checked by every region; applied to the database when a writer starts (`revocations.py`, PR #40) | fixed, verified in prod (S21) |
-| 2026-12-18 | During fail-back the site sat on east-as-follower for about 2 min (both regions failing health; Route 53 then serves the primary) | S16 | None needed: both refuse writes in that window, nothing lost. Documented. | by design |
-| 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold (PR #37) | fixed |
+| 10-21 | A health check on an unknown path returns 200 (the SPA catch-all) | Drill | `HEALTH_FORCE_FAIL` switch | fixed |
+| 10-27 | West ran stale code after deploys | Drill | Deploy by digest to both regions | fixed |
+| 12-11 | West was a second writer on stale data | Investigation | Read-only follower (PR #25) | fixed |
+| 12-14 | Fail-back left the site read-only about 10 min longer than needed | S2 | Release east before demoting west (PR #26) | fixed |
+| 12-15 | East's health check measured west (it checked the public name) | Drill | Each check targets its own host | fixed |
+| 12-15 | A promotion reused a prefix and seeded day-old data | Drill | New prefix per promotion (PR #27) | fixed |
+| 12-15 | 38 writes reached west after the fail-back copy | Drill | `freeze-west` before copying (PR #27) | fixed |
+| 12-15 | **A writer restart lost 20 writes** (two containers) | Drill | Write fence (PR #29) | fixed, proven (S4) |
+| 12-16 | The drill photo was de-duplicated, so the west upload stored nothing | S5 | Unique photo per upload (PR #30) | fixed |
+| 12-17 | `verify` counted the previous drill's records as lost | S6 | Count only this profile's records (PR #34) | fixed |
+| 12-17 | **A returning east became a second primary: 12 lost** | S7 | Owner record (PR #36) | fixed, proven (S16) |
+| 12-17 | **A dead network made every request fail with HTTP 500** | S11 | Guards check S3 off the save path (PR #36) | fixed |
+| 12-17 | The operator tool failed on Python 3.10 | Live tests | Version-safe UTC (PR #36) | fixed |
+| 12-17 | `reconcile-to-east` needed a held east, impossible in a real outage | Pre-drill trace | Accept record `N` instead (PR #37) | fixed, proven (S16) |
+| 12-18 | **A refused save vanished silently** (45 of 63 save helpers ignore errors) | S20 | "NOT saved" message; forms keep text (PR #39) | fixed |
+| 12-18 | **The same email could be sent twice** | S19 | Record the send before SES (PR #39) | fixed |
+| 12-18 | The events endpoint accepted a signed message from any SNS topic | Design review | Topic allow list (PR #40) | fixed |
+| 12-18 | Logout on the standby didn't revoke the token | S18 | Revocations in S3 (PR #40) | fixed, proven (S21) |
+| 12-18 | Mail sent from a promoted west got no delivery status | S18/S19 review | West topic and SES destination; long retries (PR #40) | fixed, proven (S22) |
+| 12-18 | A fake message to the events endpoint returned HTTP 500 | Probe after enabling | Check the topic first; bad certificate is 403 (PR #41) | fixed |
+| 12-19 | **No delivery event had ever updated a status** (SES sends `eventType`, the code read `notificationType`) | S22 baseline | Read both (PR #42) | fixed, proven (S22) |
+| 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
+| 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
-Unexplained, kept for the record: the 2026-11-23 west deploy crashed with
-"database disk image is malformed" after restore. The replicas checked clean on
-2026-12-02 and the redeploy worked. The entrypoint now verifies every restore and
-refuses to serve a bad file.
+Accepted, not fixed: during fail-back both regions fail their health checks and
+Route 53 serves east's read-only follower for about 2 minutes (S16); the standby
+accepts an old password for up to 15 s after a change (S18).
+
+Unexplained: on 2026-11-23 a west deploy crashed with "database disk image is
+malformed" after restoring. The replicas checked clean afterwards, and every
+restore is now verified before it is served.
 
 ## 5. Superseded results
 
-Kept because they explain the history. They do not test today's design.
+They passed on designs that no longer exist.
 
 | Date | Test | Result | Why superseded |
 |---|---|---|---|
-| 2026-10-21 | Health-check-path flip east → west → east | PASS, about 90 to 120 s each way | East kept running and writing, so it could not show the fail-back data loss; west was not a follower then |
-| 2026-10-27 | Same, after the cookie-auth change | PASS, about 2 min and 95 s | Same |
-| 2026-12-14 | First drill on the follower design | PASS, one sentinel write, 21 min | Single write at a quiet time; found the release-order bug |
-| 2026-12-15 00:18 | Thorough drill | STOPPED, 3 bugs | Bugs fixed; re-run on 2026-12-16 passed (S1 to S5) |
+| 10-21, 10-27 | Health-check flip east → west → east | PASS, about 1.5 to 2 min each way | East kept writing throughout; west was not a follower then |
+| 12-14 | First drill on the follower design | PASS, one write | One write at a quiet time; found the release-order defect |
+| 12-15 00:18 | Thorough drill | STOPPED, 3 defects | Re-run on 12-16 passed (S1 to S5) |
 
 ## 6. How to add a result
 
-1. Run the drill from `deploy/drill/RUNBOOK.md` with a throwaway profile
-   (`drill.py setup`). Never use a real profile.
-2. Record the loss count from `drill.py verify` and the timeline it prints.
-3. Update the scoreboard row (status, date, one-line result), add any defect to
-   section 4, and put the full write-up in the backlog.
-4. If the result changes the design, update `STRATEGY.md` and its decision log.
+1. Follow `deploy/drill/RUNBOOK.md` with a throwaway profile (`drill.py setup`).
+2. Record the loss count and timeline from `drill.py verify`.
+3. Update the scoreboard row, add any defect to section 4, and add a detail section
+   for a production drill.
+4. If the design changed, update `STRATEGY.md` and its decision log.
 
 ## 7. S16 in detail (2026-12-18 01:54 to 02:26 UTC)
 

@@ -1,0 +1,49 @@
+@startuml failover_user_timeline
+!include _style.puml
+
+title What a user sees through a failover and fail-back (measured in production)
+
+concise "Saving" as S
+concise "Reading" as R
+concise "Served by" as W
+
+scale 1 as 60 pixels
+
+@0
+S is "works" #EAF7EE
+R is "works" #EAF7EE
+W is "east" #F4F6FF
+
+@1
+S is "refused: 'NOT saved'" #FDECEC
+W is "none" #F2F2F2
+R is "errors" #FDECEC
+
+@3
+R is "works" #EAF7EE
+W is "west, read-only" #FFF9F3
+
+@5
+S is "works" #EAF7EE
+W is "west, writer" #FFF9F3
+
+@12
+S is "refused: 'NOT saved'" #FDECEC
+W is "read-only (west, then east)" #FFF9F3
+
+@22
+S is "works" #EAF7EE
+W is "east, writer" #F4F6FF
+
+@24
+
+highlight 1 to 5 #FFF4E0 : failover ~4.5 to 5.5 min
+highlight 12 to 22 #FFF4E0 : fail-back ~9 to 11 min
+
+legend bottom
+  Minutes are illustrative of the measured drills (S16, S21/S22): Route 53 moves the
+  site ~2.5 min after east stops; promotion adds ~2 to 3 min; fail-back is operator-run.
+  A save during a red stretch is refused with a clear message and the form keeps
+  its text. No confirmed save was lost in any drill on the current design.
+end legend
+@enduml

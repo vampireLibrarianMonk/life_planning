@@ -1,133 +1,109 @@
-# Failover drill runbook (thorough)
+# Failover drill runbook
 
-Record every result in [`../failover/TESTING.md`](../failover/TESTING.md). The design
-being tested is [`../failover/STRATEGY.md`](../failover/STRATEGY.md).
+How to run a production failover drill. The design being tested is
+[`../failover/STRATEGY.md`](../failover/STRATEGY.md); record every result in
+[`../failover/TESTING.md`](../failover/TESTING.md).
 
-Purpose: prove the standby design holds up under realistic conditions, not just
-that the commands run. The 2026-12-14 drill proved the mechanism once, with one
-write, at a quiet time. This runbook adds continuous writes during the switch,
-uploads, a restart of the promoted west, and a second cycle in a row.
-
-**Everything runs against a throwaway profile created by `drill.py setup`.
-Nothing reads or writes Robert's profile.** All of it is reversible: nothing in
-either DB bucket is deleted; each fail-back writes a NEW prefix.
+**Everything runs against a throwaway profile (`drill.py setup`). Nothing reads or
+writes Robert's profile.** Nothing in either DB bucket is deleted: each fail-back
+writes a new prefix. Run the long steps in the background and poll; App Runner
+redeploys take 3 to 10 minutes each.
 
 ## Before you start
 
-- A quiet time. The site is read-only for about 1 to 2 minutes per switch.
-- `set -a; . ./.arn-env; set +a` and `./deploy/failover_control.sh status`:
-  east primary, west standby, both on the same digest, nothing held.
-- Note the current east replica path from `status` (it changes each cycle).
-- Two terminals: **A** runs the writer; **B** runs the failover commands.
+- A quiet time. The site is read-only for about 5 minutes on failover and about
+  10 minutes on fail-back.
+- `set -a; . ./.arn-env; set +a`, then:
+  - `./deploy/failover_control.sh status`: east primary, west standby, same digest,
+    `HEALTH_FORCE_FAIL` unset.
+  - `./deploy/failover_control.sh owner`: owner `E`.
+- The app allows 10 logins per 5 minutes per user. Start one writer and reuse
+  sessions; don't poll with fresh logins.
 
-## Phase 0: setup (B)
+## 1. Setup
 
 ```bash
-python3 deploy/drill/drill.py setup          # prints the throwaway profile id
-python3 deploy/drill/drill.py media          # one photo, uploaded on east
+python3 deploy/drill/drill.py setup           # throwaway profile; prints its id
+python3 deploy/drill/drill.py media           # one photo, uploaded on east
+python3 deploy/drill/drill.py writer --interval 2 &   # keep running until step 5; note its pid
 ```
 
-## Phase 1: writes in flight across a failover
+## 2. Lose east
 
-Start the writer in **A** and leave it running for all of Phase 1 and 2:
+Choose one:
 
 ```bash
-python3 deploy/drill/drill.py writer --interval 2
+# (a) Planned: east stays up but leaves traffic (needs east's control plane).
+printf 'HOLD-EAST\n' | ./deploy/failover_control.sh hold-east
+
+# (b) Outage-like: stop east's containers; its health check fails on its own.
+aws apprunner pause-service --service-arn "$SERVICE_ARN" --region us-east-1
 ```
 
-In **B**:
+Wait until `/api/health` on the site answers `us-west-2 standby` (about 2.5 min
+for (b)). The writer sees 404s, then 503s.
 
 ```bash
-./deploy/failover_control.sh hold-east       # site -> west (read-only): writer sees 503s
-./deploy/failover_control.sh promote-west    # west becomes writer: writer sees 201s again
-python3 deploy/drill/drill.py media          # one photo uploaded ON WEST
+printf 'PROMOTE-WEST\n' | ./deploy/failover_control.sh promote-west
+#   add SEED_FROM_WEST_COPY=1 if east's bucket can't be read
+python3 deploy/drill/drill.py media           # a photo uploaded ON WEST
 ```
 
-Pass criteria:
-- No acknowledged write (201) is missing later (checked in Phase 4).
-- The read-only window (503s) is under 3 minutes for each switch.
+Pass: the owner record reads `W`; the writer gets 201s on `us-west-2/primary`.
 
-## Phase 2: restart the promoted west (B) — tests the write fence
+## 3. Optional checks while west is primary
 
 ```bash
-# Forces a new container with the same image and env while the writer keeps
-# writing. The new container claims a newer fence generation BEFORE it
-# restores; the old one must refuse writes (503) from then on.
+# The write fence: restart the writer region under load.
 aws apprunner start-deployment --service-arn "$SERVICE_ARN_WEST" --region us-west-2
-. deploy/lib_apprunner.sh && wait_for_operation "$SERVICE_ARN_WEST" us-west-2
+#   pass: west's log shows a new fence generation; a short run of 503s; 0 lost
+
+# East comes back by itself (after (b) only).
+aws apprunner resume-service --service-arn "$SERVICE_ARN" --region us-east-1
+#   pass: east's own /api/health is 503 "not_owner", db_role standby; the site stays on west
+
+# Email and logout across regions (sends real mail to a verified address).
+python3 deploy/drill/email_drill.py contact   # once per profile; then: confirm CODE
+python3 deploy/drill/email_drill.py send west-promoted && python3 deploy/drill/email_drill.py wait west-promoted
+python3 deploy/drill/email_drill.py logout    # pass: the cookie copy gets 401
 ```
 
-Pass criteria: west's new log shows `write fence: claimed generation N`; the
-writer sees a short run of 503s, then 201s again; Phase 4 finds every write
-made before, during and after the restart.
-
-## Phase 3: fail back (B), writer still running in A
+## 4. Fail back
 
 ```bash
-./deploy/failover_control.sh freeze-west         # west read-only; writer sees 503s from here
-./deploy/failover_control.sh reconcile-to-east   # waits for west's prefix to settle, copies DB (new prefix) + uploads
-./deploy/failover_control.sh release-east        # east becomes the writer; site -> east
-./deploy/failover_control.sh demote-west         # west follows east again
+printf 'FREEZE-WEST\n'       | ./deploy/failover_control.sh freeze-west        # record -> N; site read-only
+printf 'RECONCILE-TO-EAST\n' | ./deploy/failover_control.sh reconcile-to-east  # copy to a NEW east prefix
+printf 'RELEASE-EAST\n'      | ./deploy/failover_control.sh release-east       # record -> E (the all-clear)
+printf 'DEMOTE-WEST\n'       | ./deploy/failover_control.sh demote-west        # west follows east again
 ```
 
-Pass criteria:
-- `reconcile-to-east` does not abort ("prefix changed during the copy").
-- The read-only window (writer 503s from freeze-west to release-east) is
-  recorded; expected 10 to 15 minutes.
+Pass: `reconcile-to-east` doesn't abort; the site answers `us-east-1 primary`;
+the owner record reads `E`.
 
-Then stop the writer in **A** (Ctrl-C).
+## 5. Verify and tear down
 
-## Phase 4: verify
+Stop the writer **by pid** (`kill -INT <pid>`; `pkill -f` can match your own shell).
 
 ```bash
-python3 deploy/drill/drill.py verify          # exit 0 = no acknowledged write lost
-python3 deploy/drill/drill.py media-verify    # both photos open (east one and west one)
+python3 deploy/drill/drill.py verify          # exit 0 = no confirmed write lost; prints the timeline
+python3 deploy/drill/drill.py media-verify    # photos from both regions open
+python3 deploy/drill/email_drill.py status    # if step 3 sent mail: "delivered"
+python3 deploy/drill/drill.py teardown
+./deploy/failover_control.sh status
 ```
 
-Read the timeline in `verify`: it shows each run of 201 / 503 / errors and the
-region that answered, which gives the measured RTO for each switch.
-
-## Phase 5: second cycle in a row
-
-Repeat Phases 1 and 3 (skip Phase 2). The east replica path is now the prefix
-from Phase 3, so this proves the path change does not break the next cycle.
-Run `verify` and `media-verify` again.
-
-## Phase 6: teardown
-
-```bash
-python3 deploy/drill/drill.py teardown        # archive + full delete of the throwaway profile
-./deploy/failover_control.sh status           # back to east primary / west standby
-```
-
-Record results in `next_steps/02_backlog.md` (date, RTO per switch from the
-timeline, writes lost, media result, any warning).
-
-## Phase 7: real loss of east (pause, not hold)
-
-Run only after Phases 0 to 6 pass and east and west are back to primary and
-standby. Use a fresh throwaway profile (`drill.py setup`) and a running writer.
-
-```bash
-aws apprunner pause-service --service-arn "$SERVICE_ARN" --region us-east-1   # the "outage"
-# Route 53 moves the site to west after about 2 min (writer sees 404s, then 503s).
-printf 'PROMOTE-WEST\n' | SEED_FROM_WEST_COPY=1 ./deploy/failover_control.sh promote-west
-python3 deploy/drill/drill.py verify        # acknowledged writes missing?
-aws apprunner resume-service --service-arn "$SERVICE_ARN" --region us-east-1   # NOT held
-```
-
-Watch where Route 53 sends traffic after the resume. **As of 2026-12-17 east
-returns as a second primary and takes the site back (split brain), so until the
-fix lands, hold east instead of resuming it:** set `DB_ROLE=standby` and
-`HEALTH_FORCE_FAIL=1` on east before the resume, or run `hold-east` as soon as it
-is up. Then fail back with Phase 3's commands. Record RTO, lost writes and the
-replication lag in the backlog.
+Then check Robert's data in a restored copy of east's replica (in a `mktemp -d`,
+deleted afterwards): 689 entries, 41 media rows (17 live), contacts 1 to 5. Record
+the result, the loss count and the timeline in `TESTING.md`.
 
 ## If something goes wrong
 
-- **East won't come back:** leave west promoted; it is a full writer. Fix east
-  separately, then run Phase 3.
-- **A write was lost:** do not tear down. Keep `~/lp_drill_writes.jsonl` and
-  `~/lp_drill_state.json`; they hold the exact records and timestamps.
-- **Abort mid-failover:** `release-east` with `RELEASE_WITHOUT_RECONCILE=1`
-  only if west took NO writes (check the writer log for 201s on us-west-2).
+- **East won't come back:** leave west promoted; it is a full writer. Fail back later.
+- **`reconcile-to-east` aborts** ("new data during the copy"): something is still
+  writing west's prefix. Check that west is a standby and wait. If it named only
+  files at level 0001 or above with no new transactions, re-run it.
+- **A write was lost:** don't tear down. Keep `~/lp_drill_writes.jsonl` and
+  `~/lp_drill_state.json`; they hold every record and timestamp.
+- **Undo a failover in which west took no writes:**
+  `RELEASE_WITH_WEST_PRIMARY=1 ./deploy/failover_control.sh release-east`, then
+  `demote-west`. Check the writer log first: no 201 on `us-west-2`.

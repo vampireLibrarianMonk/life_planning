@@ -385,7 +385,17 @@ print(" ".join(bad))
     _confirm "RELEASE-EAST"
     if owner_enabled; then
       east_prefix="$(east_env LITESTREAM_REPLICA_PATH)"; [ "$east_prefix" = "None" ] && east_prefix="life_plan.db"
-      [ "$(owner_now)" = "N" ] || { echo "owner record is not N (nobody); freeze-west first." >&2; exit 2; }
+      # Normally the record is N here (freeze-west). An ABORTED failover, where
+      # west was promoted but took no writes, leaves it at W; that path is
+      # allowed only together with RELEASE_WITH_WEST_PRIMARY=1, the same explicit
+      # override the role check above asks for. (Found in the 2026-12-19 docs
+      # review: with the record on, an aborted failover could not be undone.)
+      own="$(owner_now)"
+      if [ "$own" != "N" ] && ! { [ "$own" = "W" ] && [ "${RELEASE_WITH_WEST_PRIMARY:-0}" = "1" ]; }; then
+        echo "owner record is $own, not N (nobody). Run freeze-west first, or for an aborted" >&2
+        echo "failover in which west took NO writes, re-run with RELEASE_WITH_WEST_PRIMARY=1." >&2
+        exit 2
+      fi
       owner_set E "$EAST_DB" "$east_prefix" us-east-1   # the all-clear
     fi
     set_east_env HEALTH_FORCE_FAIL= DB_ROLE= LITESTREAM_REPLICA_REGION=

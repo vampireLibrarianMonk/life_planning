@@ -35,6 +35,9 @@ fail-back (`drill.py verify`).
 | S21 | Logout on the standby | **PASS (prod)** | 12-19 | A copy of the logged-out cookie: 401 on the standby, and still refused on east after fail-back. Section 8. |
 | S22 | Email from a promoted west gets its delivery status | **PASS (prod)** | 12-19 | "delivered" through the us-west-2 topic; 0 failed deliveries; **0 of 380 lost**. Section 8. |
 
+| U1 | WAF parity: the same login-less bodies sent to both regions (tiny, 60 KB binary, `<script>`, SQL, URL-in-URL) | **PASS (prod)** | 12-19 | Before the fix west answered 403 for the `<script>` body. After adding west's 3 missing overrides, west answers 503 for all five (the standby refuses writes after the WAF has let the request through); east answers 401. Path traversal, query-string XSS and a missing user-agent still get 403 on both. Section 9. |
+| U9 | Abandon a video upload, then retry the same file (20 MiB, 3 parts, 2 sent) | **PASS (prod)** | 12-19 | Retry accepted at once; abandoned S3 session aborted; the first attempt then got 409 at finalize; gallery showed one item; download SHA-256 matched. Section 9. |
+
 ### In local containers against real S3
 
 | # | Scenario | Status | Date | Result |
@@ -79,8 +82,9 @@ no test notices does not count as tested.
 See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't done.
 1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
    `scripts/cleanup_test_data.sh --delete`.
-2. **Photo and video uploads on both regions**: fix west's WAF and the stuck
-   retry, then run the series in [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) (U1 to U17).
+2. **Photo and video uploads on both regions**: U1 and U9 are done (section 9);
+   run the rest of the series in [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) (U2 to U8,
+   U10 to U17).
 3. S17, a true region loss: **closed as not testable** (see the table above).
 
 ## 4. Defects found by testing
@@ -111,8 +115,8 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-18 | A fake message to the events endpoint returned HTTP 500 | Probe after enabling | Check the topic first; bad certificate is 403 (PR #41) | fixed |
 | 12-19 | **No delivery event had ever updated a status** (SES sends `eventType`, the code read `notificationType`) | S22 baseline | Read both (PR #42) | fixed, proven (S22) |
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
-| 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1 | **open** |
-| 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, not yet verified in production** |
+| 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
+| 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, deployed and verified in production (U9)** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
 Accepted, not fixed: during fail-back both regions fail their health checks and
@@ -213,3 +217,59 @@ was the false abort.
 After the drill: east primary on `life_plan.db-reconciled-20261219-021050`,
 record E v7, west standby; both health checks 6/6. Robert's data unchanged (689
 entries, 41 media rows with 17 live, contacts 1 to 5, 9 users).
+
+## 9. U1 and U9 in detail (2026-12-19, 11:59 to 12:30 EST)
+
+**The change (U1).** West's WAF rule `AWSCommonRules` listed one override
+(`SizeRestrictions_BODY`); east lists four. With the owner's approval I set west's
+list equal to east's (added `CrossSiteScripting_BODY`, `SQLi_BODY`,
+`GenericRFI_BODY`, all COUNT). The update changed that one rule only: the other
+five rules were identical before and after, and west's rules now equal east's.
+Before and after ACLs and the apply and rollback scripts are in
+`~/lp_waf_20261219/` (mode 700).
+
+**Probe.** Five bodies posted without a login to `/api/profiles/999999/gallery/`
+on each region (west reached directly with `curl --connect-to`; no traffic
+moved). Nothing was written.
+
+| Body | East | West before | West after |
+|---|---|---|---|
+| tiny JPEG header | 401 | 503 | 503 |
+| 60 KB binary | 401 | 503 | 503 |
+| `<script>alert(1)</script>` | 401 | **403** | 503 |
+| `' OR 1=1 --` | 401 | 503 | 503 |
+| URL containing a URL | 401 | 503 | 503 |
+
+West's 503 is the standby refusing a write, which comes after the WAF. So 503
+means the WAF let it through. West can't answer 401 while it is a standby.
+Controls that must still be blocked got 403 on both regions: a query-string
+`<script>`, `../../etc/passwd` in the path, and a request with no user-agent.
+Both Route 53 health checks stayed 6/6.
+
+**Not shown:** that a real phone photo uploads on west while it is the primary.
+That needs U13 inside a planned failover. The `<script>` body proves the rule
+difference is gone; it doesn't prove every photo passes.
+
+**U9.** After the retry fix was merged (PR #50) and deployed to both regions
+(image `20261219-170159`, `sha256:82e4d02f5284…`), on a throwaway profile (id 2),
+in production:
+
+| Step | Result |
+|---|---|
+| `initiate` a 20 MiB video (3 parts), upload 2 parts, stop | 201; 2 parts stored |
+| `initiate` the same file again | **201**, new media id (before the fix: 409) |
+| Upload 3 parts, `finalize` | 200 `ready` |
+| `finalize` the abandoned first attempt | 409 "missing or unexpected size"; no second copy |
+| Gallery | one item |
+| Download | SHA-256 and length match the original |
+| `list-multipart-uploads` on east's uploads bucket | none left |
+
+The profile was archived and deleted (2 blobs removed). The deploy was a normal
+rolling update of both services; east took about 9 minutes and west about 10, with
+the write fence refusing writes from the old container as designed.
+
+**Robert's data afterwards**, from a restored copy of east's replica (integrity
+`ok`, deleted after): 689 entries, 41 media rows, contacts 1 to 5, 9 users, no
+rows for any other profile. **The earlier baseline "17 live" counted every
+undeleted row, including pending ones.** Precisely: 4 ready, **13 pending**, 24
+deleted. The 13 pending rows are abandoned uploads (see backlog A4).

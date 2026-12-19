@@ -101,9 +101,9 @@ A1 and [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md).
 ## 6. Two findings from the upload drill (2026-12-19)
 
 - **West's uploads bucket keeps files deleted on east** (22 of Robert's 37 deleted
-  media files, and all 16 of the drill's). Backlog A7. Not fixed: deciding that a delete
-  must be final everywhere is the owner's call, and the safest fix is a sweep with a
-  dry run.
+  media files, and all 16 of the drill's). Backlog A7. The owner decided deletes are
+  final everywhere, one week behind east; `deploy/west_delete_sync.py` does it and is
+  built but not yet applied.
 - **A video cut by a failover can't finish on the other region** (finalize returns
   409; a retry works). Backlog A8. Accepted for now.
 

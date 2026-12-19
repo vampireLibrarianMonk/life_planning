@@ -36,16 +36,37 @@ teardown east held none of the drill's files and west held 16 (about 254 MiB); a
 Nothing links to them, but they stay readable by key to anyone with bucket access,
 which matters for a delete that is meant to be final. Cost is negligible.
 
-- Decide first: should a delete be final everywhere? If yes, either replicate delete
-  markers (also needs a rule for the file west's own writes create), or make the app
-  delete from both buckets, or sweep west's bucket for files no row references.
-- A sweep is the least risky: list west's keys, drop every key that no row in east's
-  data references and that is older than a day, with a dry run and a saved list. This
-  run saved today's orphans in `~/lp_west_orphans_20261219.json` (17 keys, 254 MiB).
-  18 older orphans exist too (small test PNGs and old avatars); look at those before
-  deleting anything.
-- Don't touch Object Lock or versioning: the bucket has versioning on, so a delete
-  leaves a recoverable version for the lifecycle's 60 days.
+**Decision (owner, 2026-12-19): a delete is final everywhere, and west runs one week
+behind east's scheduled deletes. Container images are excluded** (ECR keeps its own
+policy: the 5 newest images in east, none set in west).
+
+**Built on `feat/west-delete-sync` (PR pending): `deploy/west_delete_sync.py`.**
+Three changes, applied in this order, each with the before-state saved to
+`~/lp_west_delete_sync_backup/` and a rollback:
+
+1. **Replicate delete markers east to west.** The east uploads rule
+   `crr-east-to-west` has `DeleteMarkerReplication: Disabled`; set it to Enabled. The
+   replication role already allows `s3:ReplicateDelete`. From then on a file deleted on
+   east is hidden in west too, and its old version stays recoverable in west.
+2. **West's old-version expiry becomes east's + 7 days:** 67 days against 60, in both
+   west buckets (uploads and DB). Raising it only keeps things longer, so it can't lose
+   data. A file deleted on east at time T leaves east for good at T+60 d and west at T+67 d.
+3. **Backfill the 53 files already deleted on east** (780 MiB; 22 are Robert's deleted
+   media): add the same delete marker in west. Dry run by default; it needs a restored
+   copy of east's database and refuses any file a live row still points at, or that
+   east still has live; typed confirmation `DELETE-WEST-COPIES`; a delete marker, so
+   the version is recoverable until west's rule removes it.
+
+`apply` and `rollback` need typed confirmations. `check` proves it end to end on a
+throwaway key (upload on east, delete on east, watch west, then remove the key).
+**Not applied yet:** needs the owner's go-ahead for the change to production buckets.
+After applying, run `check`, then the backfill, then re-list west's bucket and record
+the result in `TESTING.md`.
+
+**Interpretation to confirm:** "delay by one week" is read as the permanent removal.
+A delete hides the file in west at once (reversible), and the old version is removed
+one week after east removes its own. If you want west to hide files a week after east
+hides them, say so.
 
 ### A8. A video cut by a failover can't finish on the other region (found 2026-12-19)
 

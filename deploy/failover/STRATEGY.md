@@ -238,3 +238,4 @@ uploads that east allows (open, backlog A1).
 | 2026-12-19 | Read SES `eventType`; ignore late compaction files in fail-back | Both found in the S21/S22 drill |
 | 2026-12-19 | Leave the test data until Object Lock expires; don't bypass it | Bypassing weakens the protection on the real replica to save under 2 cents |
 | 2026-12-19 | `release-east` can undo an aborted failover with the record on, only with `RELEASE_WITH_WEST_PRIMARY=1` | Docs review: the runbook's escape hatch had stopped working |
+| 2026-12-19 | A delete is final in both regions: replicate delete markers east to west, and west removes old versions 7 days after east (67 days against east's 60). Container images are left to ECR | The upload drill showed west keeping every file deleted on east, including 22 of Robert's deleted media. The owner chose "final everywhere, one week behind east". `deploy/west_delete_sync.py` |

@@ -55,6 +55,9 @@ fail-back (`drill.py verify`).
 | U16 | Failover cuts a video upload after 2 of 5 parts | **PASS (prod), with a finding** | 12-19 | After `promote-west` the held upload sent its last 3 parts to S3 (200) but finalize on west failed with **409 "Could not complete multipart upload"**, because the S3 session lives in east's bucket and west completes against its own. The video never appeared in the gallery, and the same file uploaded cleanly on west on retry. See the defect in section 4. |
 | U17 | Teardown, and nothing left behind | **PASS with a finding** | 12-19 | East's bucket clean; **west's bucket kept 16 files from the drill**. See section 4. |
 
+| U18 | A delete on east reaches west (`west_delete_sync.py check`) | **PASS (prod)** | 12-19 | Upload on east appeared in west; a delete on east hid it in west and kept the old version there (recoverable). Section 13. |
+| U19 | Back-fill: files already deleted on east are hidden in west | **PASS (prod)** | 12-19 | 53 files (780 MiB) hidden; none still visible; all 53 old versions recoverable; west's 10 live files are the same 10 as east's. Section 13. |
+
 ### In local containers against real S3
 
 | # | Scenario | Status | Date | Result |
@@ -102,8 +105,9 @@ See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't don
 2. **Photo and video uploads on both regions**: the series in
    [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) is done except U2 (west's WAF logging is
    off) and a real phone video (backlog A4). Two defects it found are open: files
-   deleted on east stay in west's bucket (backlog A7, tool built, awaiting the
-   owner's go-ahead to apply), and a video cut by a failover can't finish.
+   deleted on east stay in west's bucket (fixed, section 13), and a video cut by a
+   failover can't finish. A related gap is open: a delete made while west is
+   primary doesn't reach east (backlog A9).
 3. S17, a true region loss: **closed as not testable** (see the table above).
 
 ## 4. Defects found by testing
@@ -137,7 +141,7 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
 | 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app had no way to list or delete users, and the one-off script that made it generated a password and did not keep it | U12 | Added the admin-only delete route (PR #54), deployed to both regions, and deleted the account through it the same day: users back to 9. `upload_drill.py` has no command that creates accounts | **fixed, verified in production** |
 | 12-19 | **A video upload cut by a failover can't finish on the other region.** The browser sends the remaining parts to the S3 bucket named in its presigned URLs (east's), then asks the site to finalize. After a failover the site is west, which tries to complete the session in **west's** bucket and fails with 409. The upload fails visibly and a retry works, but 3 of 5 parts were sent for nothing, and the half-finished session stays in east's bucket until S3 drops it after 7 days | U16 | None needed for safety: nothing wrong is stored, and the message is a clear 409. A fix would be to let finalize name the bucket from the session, or to say "upload failed, retry" in the browser. Not built | **open, accepted for now** |
-| 12-19 | **West's uploads bucket keeps files that were deleted on east.** Deleting a profile or a photo removes the file from the bucket of the region that served the request; replication is east to west and does not copy deletes. After this drill's teardown, east's bucket had none of the drill's files and west's had 16 (about 254 MiB, 17 counting a test file from the retry test). The same gap holds for Robert's earlier deletions: **22 of his 37 deleted media files are still in west's bucket**, none in east's | U17 | Not fixed, not harmful to the data: the rows are gone, so nothing links to the files, but a deleted photo of a child stays readable in west's bucket by key until someone removes it, which matters for a delete meant to be final. See backlog A7. Tool built (`deploy/west_delete_sync.py`, 12 tests, mutation-checked 11 ways); **not yet applied** | **open, fix ready to apply** |
+| 12-19 | **West's uploads bucket keeps files that were deleted on east.** Deleting a profile or a photo removes the file from the bucket of the region that served the request; replication is east to west and does not copy deletes. After this drill's teardown, east's bucket had none of the drill's files and west's had 16 (about 254 MiB, 17 counting a test file from the retry test). The same gap holds for Robert's earlier deletions: **22 of his 37 deleted media files are still in west's bucket**, none in east's | U17 | Not fixed, not harmful to the data: the rows are gone, so nothing links to the files, but a deleted photo of a child stays readable in west's bucket by key until someone removes it, which matters for a delete meant to be final. See backlog A7. Applied 2026-12-19 with `deploy/west_delete_sync.py` (12 tests, mutation-checked 11 ways) | **fixed, verified in production (section 13)** |
 | 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, deployed and verified in production (U9)** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
@@ -408,3 +412,42 @@ ready and 37 deleted with none pending, no rows for any other profile.
 
 **After:** east primary on `life_plan.db-reconciled-20261219-223415`, record E v10,
 fence generation 2, west standby on the same prefix, both health checks 6/6.
+
+## 13. Deletes made final in west (2026-12-19, 18:29 to 18:35 EST)
+
+The owner decided a delete is final everywhere, with west one week behind east's own
+scheduled deletes, and container images excluded. `deploy/west_delete_sync.py` (PR
+#57, 12 tests) was applied to production in three steps, each read back with the AWS
+CLI rather than the tool. East stayed primary (owner record E v10) throughout.
+
+| Step | Before | After |
+|---|---|---|
+| East uploads to west: `DeleteMarkerReplication` | Disabled | **Enabled** (rule `crr-east-to-west`, whole bucket, priority 1) |
+| West uploads bucket: old versions removed after | 60 days | **67 days** |
+| West DB bucket: old versions removed after | 60 days | **67 days** |
+| East's two buckets | 60 days | 60 days (unchanged) |
+
+The tool saved the before-state to `~/lp_west_delete_sync_backup/before.json` (mode
+600) and `~/lp_s3_20261219/`; `rollback` restores it.
+
+**U18, end to end.** A test key was uploaded on east and appeared in west. Deleting it
+on east hid it in west and left its old version there. The key was then removed from
+both buckets; nothing remained.
+
+**U19, back-fill.** A restored copy of east's current replica (integrity `ok`, deleted
+afterwards) showed west held 63 files: 10 live on east, 53 deleted on east. None of
+the 53 was referenced by a live row: 22 were Robert's soft-deleted media, 31 had no
+row at all (test photos and avatars from 2026-10-21 onward and this week's drills,
+none with a family file name). The 10 kept are 4 live gallery items and 6 avatar
+files. After the typed confirmation: 53 hidden, **0 still visible, 53 of 53 old
+versions recoverable**, and every live file in west is live on east.
+
+**What it means for dates.** A file deleted on east on day T leaves east for good at
+T+60 and west at T+67. For the 53 back-filled files west's clock starts on 2026-12-19,
+so they are removed from west on 2027-02-24, not at east's original dates, and they
+stay recoverable until then.
+
+**Not covered: a delete made while west is primary** (backlog A9). The app deletes
+from its own region's bucket, and west's bucket has no replication to east. So a file
+deleted during a west-primary window stays live in east's bucket after fail-back. This
+is read from the code and the replication settings; it has not been drilled.

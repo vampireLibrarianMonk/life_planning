@@ -95,9 +95,10 @@ python3 deploy/drill/drill.py teardown
 ./deploy/failover_control.sh status
 ```
 
-Then check **both** uploads buckets: east's should hold none of the drill's files; west's
-will still hold them (deletes aren't replicated to west, backlog A7), so list them and
-say so in the record. Abort any leftover multipart session
+Then check **both** uploads buckets: east's should hold none of the drill's files, and
+since 2026-12-19 west hides them too (delete markers replicate east to west, with the old
+versions kept 67 days). A file deleted while west was primary stays live in east's bucket
+(backlog A9); list and record it. Abort any leftover multipart session
 (`upload_drill.py parts` lists them).
 
 Then check Robert's data in a restored copy of east's replica (in a `mktemp -d`,

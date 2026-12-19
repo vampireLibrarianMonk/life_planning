@@ -208,9 +208,16 @@ about $1,800 a month.)
 Known gaps, with what each would take and why it isn't done, are in
 [`NEXT.md`](NEXT.md): a true region loss can't be simulated for App Runner; the
 read-only windows could be shorter at some cost; promotion is manual by decision;
-the test data is locked until 2026-12-25; App Runner is closed to new customers
-(no effect on this existing account today); and west's WAF blocks some photo
-uploads that east allows (open, backlog A1).
+the test data is locked until 2026-12-25; and App Runner is closed to new customers
+(no effect on this existing account today).
+
+Two gaps found by the upload drill (`TESTING.md` sections 12 and 13) are still open.
+A delete made while west is primary doesn't reach east's uploads bucket (backlog A9).
+A video upload cut by a failover can't finish on the other region; it fails with a
+clear 409 and a retry works (A8). Fixed the same day: west's WAF now matches east's
+(A1), an abandoned video upload no longer blocks its own retry (A5), and a file
+deleted on east is now hidden in west too and removed from it a week after east
+removes its own (A7).
 
 ## 10. Decision log
 

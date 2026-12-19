@@ -65,7 +65,13 @@ def _ses_message_ids(event: dict) -> list[str]:
 
 def _apply_event(db: Session, event: dict, raw: str) -> int:
     """Apply one SES event to matching messages. Returns rows touched."""
-    ntype = event.get("notificationType", "")
+    # Configuration-set event publishing (what we use) names the field
+    # "eventType" with capitalised values ("Delivery", "Bounce", ...); classic
+    # identity notifications name it "notificationType" ("Delivery", ...). Read
+    # either and compare in lower case. Until 2026-12-19 only notificationType
+    # was read, so every real event was stored as "unknown" and no status ever
+    # changed (found in the S19 drill).
+    ntype = (event.get("eventType") or event.get("notificationType") or "").lower()
     ids = _ses_message_ids(event)
     touched = 0
     for mid in ids:

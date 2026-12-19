@@ -82,3 +82,20 @@ A probe of the live endpoint with a fake message from a foreign topic returned
   made the server fetch the certificate URL it named. The topic is now checked first.
 - A certificate that could not be fetched (404) escaped the verifier as an
   exception. It is now a rejection (403). A 500 also told SNS to retry.
+
+## 4. Found in the drill (2026-12-19): events were never applied
+
+Sending one real email from east (the drill baseline) showed SNS delivering every
+event (4 published, 4 delivered, 0 failed; the endpoint answered 200), yet the
+message stayed "submitted". The stored events had type "unknown": SES
+configuration-set event publishing names the field `eventType` with capitalised
+values (`"Delivery"`), and the code read only `notificationType` (the classic
+identity-notification name). AWS's docs: "If you did not set up event publishing
+this field is named notificationType." So in production no delivery, bounce or
+complaint has ever changed a status or suppressed an address in the app. SES's
+own account-level suppression was on throughout, so no unsafe send resulted.
+
+The unit tests had passed because they were written with the wrong shape. The
+new tests use the field names copied from a real stored event. The four
+existing messages keep their "submitted" status (their events are stored, and
+can be re-applied if wanted).

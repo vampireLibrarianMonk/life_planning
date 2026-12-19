@@ -557,3 +557,48 @@ def test_sns04_unfetchable_certificate_is_a_403_not_a_500(ctx, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _ingest(ctx, payload, monkeypatch, b"", fetch=gone)
     assert e.value.status_code == 403
+
+
+# --- the REAL configuration-set event shape (2026-12-19) --------------------------
+# Every earlier test used {"notificationType": "delivery"}. SES event publishing
+# actually sends {"eventType": "Delivery"} (capitalised). The app read only
+# notificationType, so in production every event was stored as "unknown" and no
+# status ever changed. These use the shape recorded from a real production event.
+
+
+@pytest.mark.parametrize(
+    "event_type,section,expected",
+    [("Delivery", "delivery", "delivered"), ("Complaint", "complaint", "complained")],
+)
+def test_real01_config_set_event_shape_updates_status(
+    ctx, monkeypatch, event_type, section, expected
+):
+    c = _contact(ctx)
+    mid = _verified_method_id(ctx, c.id)
+    msg = _sent_message_with_provider(ctx, mid)
+    key, cert = _make_key_and_cert()
+    pem = cert.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.PEM)
+    event = {"eventType": event_type, "mail": {"messageId": "ses-msg-1"}, section: {}}
+    out = _ingest(
+        ctx, _signed_sns_payload(key, "Notification", json.dumps(event)), monkeypatch, pem
+    )
+    assert out["processed"] == 1
+    assert ctx["db"].query(ctx["models"].Message).get(msg.id).status == expected
+    ev = ctx["db"].query(ctx["models"].MessageEvent).filter_by(message_id=msg.id).one()
+    assert ev.type == event_type.lower()
+
+
+def test_real02_config_set_permanent_bounce_suppresses(ctx, monkeypatch):
+    c = _contact(ctx)
+    mid = _verified_method_id(ctx, c.id)
+    msg = _sent_message_with_provider(ctx, mid)
+    key, cert = _make_key_and_cert()
+    pem = cert.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.PEM)
+    event = {
+        "eventType": "Bounce",
+        "mail": {"messageId": "ses-msg-1"},
+        "bounce": {"bounceType": "Permanent"},
+    }
+    _ingest(ctx, _signed_sns_payload(key, "Notification", json.dumps(event)), monkeypatch, pem)
+    assert ctx["db"].query(ctx["models"].Message).get(msg.id).status == "failed"
+    assert ctx["db"].query(ctx["models"].ContactMethod).get(mid).opted_out_at is not None

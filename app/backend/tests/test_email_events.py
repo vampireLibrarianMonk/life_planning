@@ -510,3 +510,50 @@ def test_top02_message_from_a_listed_topic_is_accepted(ctx, monkeypatch):
     payload = _signed_sns_payload(key, "Notification", json.dumps(event))
     assert _ingest(ctx, payload, monkeypatch, pem)["processed"] == 1
     assert ctx["db"].query(ctx["models"].Message).get(msg.id).status == "delivered"
+
+
+def test_top03_foreign_topic_is_refused_before_any_certificate_fetch(ctx, monkeypatch):
+    """Probe of the live endpoint (2026-12-18): a fake message from another topic
+    made the server fetch a certificate, which failed and returned HTTP 500."""
+    monkeypatch.setenv(
+        "EMAIL_EVENTS_TOPIC_ARNS", "arn:aws:sns:us-east-1:809784555426:life-planning-email-events"
+    )
+    fetched = []
+    payload = {
+        "Type": "Notification",
+        "TopicArn": "arn:aws:sns:us-east-1:111111111111:not-ours",
+        "Message": "{}",
+        "MessageId": "x",
+        "Timestamp": "2026-12-18T00:00:00Z",
+        "SignatureVersion": "1",
+        "Signature": "AA==",
+        "SigningCertURL": "https://sns.us-east-1.amazonaws.com/x.pem",
+    }
+    with pytest.raises(HTTPException) as e:
+        _ingest(
+            ctx, payload, monkeypatch, b"", fetch=lambda url, timeout=10: fetched.append(url) or b""
+        )
+    assert e.value.status_code == 403 and fetched == []
+
+
+def test_sns04_unfetchable_certificate_is_a_403_not_a_500(ctx, monkeypatch):
+    import urllib.error
+
+    monkeypatch.delenv("EMAIL_EVENTS_TOPIC_ARNS", raising=False)
+
+    def gone(url, timeout=10):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    payload = {
+        "Type": "Notification",
+        "TopicArn": "arn:aws:sns:us-east-1:809784555426:life-planning-email-events",
+        "Message": "{}",
+        "MessageId": "x",
+        "Timestamp": "2026-12-18T00:00:00Z",
+        "SignatureVersion": "1",
+        "Signature": "AA==",
+        "SigningCertURL": "https://sns.us-east-1.amazonaws.com/x.pem",
+    }
+    with pytest.raises(HTTPException) as e:
+        _ingest(ctx, payload, monkeypatch, b"", fetch=gone)
+    assert e.value.status_code == 403

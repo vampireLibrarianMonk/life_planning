@@ -1,7 +1,7 @@
 # Email events and standby logout across regions: design (2026-12-18)
 
-Owner decision 2026-12-18: do both follow-ups from Drills B and C. Built after
-PR #39 merges. Kept with the failover docs; results go in
+Owner decision 2026-12-18: do both follow-ups from Drills B and C. Built in PR #40,
+deployed and enabled 2026-12-18. Kept with the failover docs; results go in
 `deploy/failover/TESTING.md` (S19, S18).
 
 ## 1. Delivery status for mail sent from a promoted west (S19)
@@ -73,3 +73,12 @@ both regions until it expires (30-day sessions).
 - Shorter sessions: cuts the window but logs everyone out daily.
 - Queue the logout and apply it on the next primary write: still leaves the token
   valid in the standby region meanwhile.
+
+## 3. Found after enabling (2026-12-18)
+
+A probe of the live endpoint with a fake message from a foreign topic returned
+**HTTP 500**. Two causes, both fixed with tests:
+- The endpoint verified the signature before checking the topic, so any message
+  made the server fetch the certificate URL it named. The topic is now checked first.
+- A certificate that could not be fetched (404) escaped the verifier as an
+  exception. It is now a rejection (403). A 500 also told SNS to retry.

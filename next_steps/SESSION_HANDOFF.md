@@ -81,21 +81,27 @@ chains, no filler, no closing summary of the summary.
 
 In priority order. Each needs the owner's go-ahead where marked.
 
-1. **West's WAF (backlog A1). Do this first.** West blocks photo uploads that east
-   allows (west lacks 3 of east's 4 body-rule COUNT overrides). Read both ACLs,
-   propose the change with before/after JSON and a rollback command, get a
-   go-ahead, apply, then test a real phone photo while west serves the site. Add
-   it as a scenario in `TESTING.md` and a step in `deploy/drill/RUNBOOK.md`.
-2. **A drill with the operator locked out of us-east-1** (`NEXT.md` section 2,
-   option 1). Pause east, attach a temporary IAM deny-all-us-east-1 policy to the
-   operator user, follow the runbook exactly as in a real outage
+1. **Photo and video uploads on both regions. Do this first.** The plan is
+   `deploy/failover/UPLOAD_TESTS.md` (U1 to U17). Two defects come first:
+   - **West's WAF (backlog A1).** West lacks 3 of east's 4 body-rule COUNT
+     overrides; a body containing `<script>` gets 403 on west and 401 (reached the
+     app) on east. Show the owner before/after ACL JSON and a rollback command,
+     get a go-ahead, then apply.
+   - **Stuck video retry (backlog A5).** An abandoned upload makes the same file
+     fail with 409 until the pending row is deleted. Fix with tests.
+   Then build `deploy/drill/upload_drill.py`, and run phases 0 to 3. Record
+   results in `TESTING.md` as U1 and up.
+2. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
+   section 2, option 1). S17 itself is closed as not testable; this is the
+   nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1
+   policy to the operator user, follow the runbook as in a real outage
    (`SEED_FROM_WEST_COPY=1`, no `hold-east`), then remove the deny and fail back.
    Production change: get a go-ahead.
 3. **Undo an aborted failover** with the owner record on
    (`RELEASE_WITH_WEST_PRIMARY=1 release-east`, then `demote-west`). Checked with
    stubs only; drill it once.
 4. **Scoped WAF exception (backlog A2)**, tested in both regions, so the body rules
-   can go back to BLOCK everywhere except the upload routes.
+   can go back to BLOCK everywhere except the upload routes. Rerun U1 after.
 5. **After 2026-12-25 11:55 UTC:** `scripts/cleanup_test_data.sh` (dry run, show
    the owner), then `--delete` with the owner's go-ahead.
 

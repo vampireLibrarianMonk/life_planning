@@ -315,9 +315,34 @@ case "$cmd" in
     done
     aws s3 sync "s3://$WEST_DB/$src/" "s3://$EAST_DB/$dest/" \
       --sse aws:kms --source-region us-west-2 --region us-east-1 --only-show-errors
-    late="$(aws s3 sync --dryrun "s3://$WEST_DB/$src/" "s3://$EAST_DB/$dest/" \
-      --source-region us-west-2 --region us-east-1 | wc -l)"
-    [ "$late" -eq 0 ] || { echo "ABORT: west's prefix changed during the copy ($late objects). Is west really frozen?" >&2; exit 3; }
+    # Anything that appeared during the copy? A replaced writer container can
+    # stay alive for minutes and run a scheduled Litestream COMPACTION: a file in
+    # level 0001+ that only repackages transactions the copy already holds. That
+    # is harmless (2026-12-19 drill: a level-2 file 3 min after the last write
+    # aborted a correct fail-back). New WRITES appear in level 0000, or as a
+    # transaction id beyond what the copy holds; those still abort.
+    late_keys="$(aws s3 sync --dryrun "s3://$WEST_DB/$src/" "s3://$EAST_DB/$dest/" \
+      --source-region us-west-2 --region us-east-1 | sed -n "s#.*s3://$WEST_DB/$src/\([^ ]*\) to .*#\1#p")"
+    if [ -n "$late_keys" ]; then
+      max_copied="$(aws s3api list-objects-v2 --region us-east-1 --bucket "$EAST_DB" --prefix "$dest/0000/" \
+        --query 'Contents[].Key' --output text | tr '\t' '\n' | sed -n 's#.*/[0-9a-f]*-\([0-9a-f]*\)\.ltx$#\1#p' | sort | tail -1)"
+      if ! verdict="$(LATE="$late_keys" MAXC="$max_copied" python3 -c '
+import os, re
+maxc = int(os.environ["MAXC"] or "0", 16)
+bad = []
+for k in os.environ["LATE"].split():
+    m = re.match(r"(\d{4})/([0-9a-f]+)-([0-9a-f]+)\.ltx$", k)
+    if not m or m.group(1) == "0000" or int(m.group(3), 16) > maxc:
+        bad.append(k)
+print(" ".join(bad))
+')"; then
+        echo "ABORT: could not classify late objects." >&2; exit 3
+      fi
+      if [ -n "$verdict" ]; then
+        echo "ABORT: west's prefix got new data during the copy: $verdict. Is west really frozen?" >&2; exit 3
+      fi
+      echo "  ignored compaction file(s) written during the copy (no new transactions): $late_keys"
+    fi
     # Uploads made on west while it was primary live in west's uploads bucket,
     # which does NOT replicate back to east. Copy only objects west created
     # itself (no ReplicationStatus) since promotion; a blanket sync would

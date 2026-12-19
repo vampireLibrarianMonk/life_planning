@@ -4,7 +4,7 @@ The record of every failover test, newest design first. The strategy itself is
 in [`STRATEGY.md`](STRATEGY.md). Detailed write-ups of each drill stay in
 `next_steps/02_backlog.md`. This file is the index and the scoreboard.
 
-Last updated: 2026-12-18 (Drills B to D, follow-ups built).
+Last updated: 2026-12-19 (S21 and S22 in production).
 
 **Status words used here**
 
@@ -45,6 +45,8 @@ harness wrote through the public site, logged every write the site confirmed
 | S18 | Sessions and password changes across regions (Drill B) | **PASS (live)**, 1 accepted gap | 2026-12-18 | A session from east works on west. After a password change on east, west accepted the **old password and old session for 6 to 11 s** (the follow interval), then refused both. Restart does not reset a changed password. **Logout on the standby does not revoke the token** (a copy kept working in both regions): accepted, documented. |
 | S19 | Email during failover (Drill C) | **FAIL (unit) → fixed**; events gap open | 2026-12-18 | **Duplicate send reproduced**: a refused commit after SES accepted the mail rolled back its idempotency key and the retry mailed the recipient again. Fixed by committing before sending (2 tests, mutation-checked). Delivery events still reach only us-east-1 (status display only: SES's own bounce and complaint suppression is on in both regions). |
 | S20 | What the user sees during a switch (Drill D) | **FAIL (live) → fixed** | 2026-12-18 | Browser test against a real standby: the save got 503, **the form closed and nothing was shown**; 45 of 63 write helpers ignore errors. Now every refused write shows "switching servers... NOT saved", and the four entry forms keep the typed text. |
+| S21 | **Logout on the standby, in production** | **PASS (prod)** | 2026-12-19 | While the site was on the west standby, a logout made a copy of the cookie fail (401) on the standby. The standby wrote `revocations/1.json` (revoked through tv 2); promoted west applied it at boot ("applied 1 standby logout(s)"); after fail-back east's `token_version` is 4, so the old token stays dead in both regions. |
+| S22 | **Email sent from a promoted west gets its delivery status, in production** | **PASS (prod)** | 2026-12-19 | Mail sent from west primary reached **"delivered"** at once through the new us-west-2 topic (2 published, 2 delivered, 0 failed); a baseline from east also reached "delivered" in 5 s. Both statuses survived fail-back. |
 
 ## 2. Automated tests and proofs
 
@@ -67,7 +69,7 @@ guard whose removal no test notices does not count as tested.
    stays on west, 0 lost, then `release-east` moves the site back.
 2. Choose the background check interval (1 s at about $1 a month per guard, or 5 s
    at about $0.20, with a superseded container taking up to 5 s to stop).
-3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; front-end and duplicate-email fixes deployed (PR #39). Follow-ups deployed (PR #40) and `enable-email-events-west` run 2026-12-18: west topic and SES destination live, both subscriptions confirmed with 71 retries (about 59 min), topic allow list on both services. Still to prove in a drill: an event for mail sent from a promoted west, and a standby logout.
+3. ~~Drills B to D (S18 to S20).~~ Run 2026-12-18; front-end and duplicate-email fixes deployed (PR #39). Follow-ups deployed (PR #40) and `enable-email-events-west` run 2026-12-18: west topic and SES destination live, both subscriptions confirmed with 71 retries (about 59 min), topic allow list on both services. Both proven in production on 2026-12-19 (S21, S22).
 4. Delete the test data in the DB buckets after 2026-12-24.
 
 ## 4. Defects found by testing
@@ -92,10 +94,11 @@ Every one of these was found by a test, not by a user.
 | 2026-12-18 | **A save during a switch silently disappeared** (form closed, no message; 45 of 63 write helpers ignore errors) | S20 | Global 503 toast; entry forms keep their text (PR #39) | fixed, deployed 2026-12-18 |
 | 2026-12-18 | **Email could be sent twice** if write access was lost after SES accepted it | S19 | Commit the send claim before calling SES (PR #39) | fixed, deployed 2026-12-18 |
 | 2026-12-18 | The SES events endpoint accepted a validly signed message from ANY SNS topic | Design review for S19 | Topic allow list `EMAIL_EVENTS_TOPIC_ARNS` (PR #40) | deployed and enabled 2026-12-18 |
-| 2026-12-19 | **No SES event ever updated a message's status in production.** SES configuration-set publishing sends `eventType: "Delivery"`; the app read only `notificationType`, so all 4 real events were stored as "unknown" and all 4 messages stayed "submitted". Every unit test used the wrong shape. | S19 drill baseline (one real email to the owner) | Read `eventType` or `notificationType`, lower-cased; tests now use the shape copied from a real stored event | fixed, not deployed |
-| 2026-12-18 | **A fake message to the events endpoint returned HTTP 500** (the unfetchable certificate escaped the verifier), and the topic was checked only after fetching a certificate | Probe of the live endpoint after enabling | Reject unfetchable certificates with 403; check the topic first | fixed, not deployed |
+| 2026-12-19 | **`reconcile-to-east` aborted a correct fail-back**: a Litestream compaction file (level 2, no new transactions) appeared in west's frozen prefix 3 min after the last write, written by the replaced container | S21/S22 drill | Ignore late compaction files whose transactions are already copied; still abort on any new level-0 file or transaction past the copy | fixed, not deployed |
+| 2026-12-19 | **No SES event ever updated a message's status in production.** SES configuration-set publishing sends `eventType: "Delivery"`; the app read only `notificationType`, so all 4 real events were stored as "unknown" and all 4 messages stayed "submitted". Every unit test used the wrong shape. | S19 drill baseline (one real email to the owner) | Read `eventType` or `notificationType`, lower-cased; tests now use the shape copied from a real stored event | fixed (PR #42), verified in prod (S22) |
+| 2026-12-18 | **A fake message to the events endpoint returned HTTP 500** (the unfetchable certificate escaped the verifier), and the topic was checked only after fetching a certificate | Probe of the live endpoint after enabling | Reject unfetchable certificates with 403; check the topic first (PR #41) | fixed, deployed 2026-12-18 |
 | 2026-12-18 | West accepts the old password for up to the follow interval (11 s seen) after a change on east | S18 | Accepted: bounded by the 15 s follow; documented | accepted |
-| 2026-12-18 | Logout on the standby does not revoke the token in either region | S18 | Standby logout recorded in S3 and checked by every region; applied to the database when a writer starts (`revocations.py`, PR #40) | deployed 2026-12-18; to drill |
+| 2026-12-18 | Logout on the standby does not revoke the token in either region | S18 | Standby logout recorded in S3 and checked by every region; applied to the database when a writer starts (`revocations.py`, PR #40) | fixed, verified in prod (S21) |
 | 2026-12-18 | During fail-back the site sat on east-as-follower for about 2 min (both regions failing health; Route 53 then serves the primary) | S16 | None needed: both refuse writes in that window, nothing lost. Documented. | by design |
 | 2026-12-17 | `reconcile-to-east` required `hold-east`, so a real outage (east never held, record says N) could not fail back | Pre-drill trace of S16 | Accept record N as an alternative to hold (PR #37) | fixed |
 
@@ -163,4 +166,36 @@ was used), and a real region loss (S17).
 
 After the drill: east primary on `life_plan.db-reconciled-20261218-021251`,
 record E v4, west standby; both health checks 6/6. Robert's data unchanged (689
+entries, 41 media rows with 17 live, contacts 1 to 5, 9 users).
+
+## 8. S21 and S22 in detail (2026-12-19 00:41 to 02:20 UTC)
+
+Image `20261219-013015` (includes the eventType fix). Throwaway profile with one
+contact: the owner's own verified address. Three emails reached the owner (the
+verification code, one from east, one from west).
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| Baseline email from east (before the fix) | 01:15 | SNS delivered 4 events with HTTP 200; status stayed "submitted". Led to PR #42 (eventType). |
+| Baseline email from east (fixed image) | 01:40 | **"delivered" after 5 s** |
+| Pause east | 01:51 | Site on west standby |
+| **Logout on the standby** | 01:53:45 | `/me` 200 before; logout 200; **a copy of the cookie: 401**. `revocations/1.json` = `{"revoked_through": 2}` |
+| `promote-west` | 01:53:49 record → **W v5** | West's gate booted it as primary; `revocations: applied 1 standby logout(s) to the database` at 01:55:01 |
+| **Email from promoted west** | 01:57:30 | **"delivered" at once**; us-west-2 topic: 2 published, 2 delivered, 0 failed |
+| Resume east, not held | 02:00 | East boots as follower; site stays on west |
+| `freeze-west` | 02:01:27 record → **N v6** | West refuses writes |
+| `reconcile-to-east` | 02:04:45 | **ABORT**: a level-2 compaction file appeared at 02:05:02 (no new transactions). False alarm; fix in PR. |
+| `reconcile-to-east` again | 02:10:42 | Copied; prefix had been quiet since 02:05:02 |
+| `release-east` | 02:13:23 record → **E v7** | Site back on east 02:17 |
+| `demote-west` | 02:20:21 | West follows east's new prefix |
+
+**Totals:** 380 acknowledged, 380 present, **0 lost**. 370 refused with 503
+while read-only. 43 other: 42 x 404 from the paused east, 1 x 401 when the
+writer's own session was revoked by the standby logout (expected: the drill
+writer and the logout test used the same admin account). Read-only from
+`freeze-west` to east accepting writes: about **16 min**, of which about 6 min
+was the false abort.
+
+After the drill: east primary on `life_plan.db-reconciled-20261219-021050`,
+record E v7, west standby; both health checks 6/6. Robert's data unchanged (689
 entries, 41 media rows with 17 live, contacts 1 to 5, 9 users).

@@ -7,6 +7,7 @@ Steps (run in order, each prints what to do next):
   confirm CODE   enter that code
   send TAG  draft + send one Family update to that contact; record its message id
   status    show every drill message's status (submitted / delivered / ...)
+  wait TAG  poll one message (one login) until its status leaves submitted
   logout    log in, keep a copy of the cookie, log out, then check the copy
 
 Uses the public site and the throwaway profile from drill.py (state file).
@@ -33,8 +34,36 @@ def save(s):
     os.chmod(STATE, 0o600)
 
 
+_CLIENT = None
+
+
 def c():
-    return drill.connect()
+    """One login per process. The app allows 10 logins per 5 minutes per user,
+    and polling with a fresh login each time hit that limit (2026-12-19)."""
+    global _CLIENT
+    if _CLIENT is None:
+        _CLIENT = drill.connect()
+    return _CLIENT
+
+
+def cmd_wait(tag, timeout_s=300):
+    """Poll one message until its status leaves 'submitted' (single login)."""
+    import time
+
+    s, cl = st(), c()
+    ids = [m["id"] for m in s["email_drill"]["messages"] if m["tag"] == tag]
+    if not ids:
+        sys.exit(f"no message tagged {tag}")
+    t0 = time.time()
+    while time.time() - t0 < timeout_s:
+        code, body, _ = cl.call("GET", f"/api/profiles/{s['profile_id']}/email/messages")
+        if code == 200:
+            row = next((m for m in json.loads(body) if m["id"] == ids[-1]), {})
+            if row.get("status") not in (None, "submitted", "queued"):
+                print(f"{tag}: status={row['status']} after {time.time() - t0:.0f}s")
+                return
+        time.sleep(10)
+    print(f"{tag}: still not delivered after {timeout_s}s")
 
 
 def where(cl):
@@ -121,4 +150,5 @@ def cmd_logout():
 if __name__ == "__main__":
     a = sys.argv[1:]
     {"contact": lambda: cmd_contact(), "confirm": lambda: cmd_confirm(a[1]), "send": lambda: cmd_send(a[1]),
-     "status": lambda: cmd_status(), "logout": lambda: cmd_logout()}[a[0]]()
+     "status": lambda: cmd_status(), "logout": lambda: cmd_logout(),
+     "wait": lambda: cmd_wait(a[1])}[a[0]]()

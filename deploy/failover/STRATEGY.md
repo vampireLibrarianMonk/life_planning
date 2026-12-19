@@ -151,12 +151,12 @@ owner record is deployed, because then a wrong promotion is at least fenced.
 ## 6. Fail-back: the all-clear
 
 Run when east is healthy again. The site is read-only from step 1 to step 4,
-measured at 9 to 10.5 minutes per fail-back.
+measured at 9 to 10.5 minutes per fail-back (16 min on 2026-12-19, including a false abort since fixed).
 
 | Step | Command | What it does |
 |---|---|---|
 | 1 | `freeze-west` | Record → `N`. West becomes a read-only follower of its own prefix, so its data stops changing. |
-| 2 | `reconcile-to-east` | Waits until west's prefix has been quiet for 60 s, copies west's database to a **new** prefix in east's bucket, and copies uploads west created. Aborts if the prefix changes during the copy. Nothing is overwritten. |
+| 2 | `reconcile-to-east` | Waits until west's prefix has been quiet for 60 s, copies west's database to a **new** prefix in east's bucket, and copies uploads west created. Aborts if new data lands during the copy (any level-0 file or a transaction past the copy); a late Litestream compaction of already-copied transactions is ignored. Nothing is overwritten. |
 | 3 | verify | Compare east's new prefix to west's frozen data, table by table. |
 | 4 | `release-east` | Record → `E`: **this is the all-clear.** East redeploys as the writer on the new prefix and passes its health check; Route 53 moves the site back. Refuses while west is still a writer. |
 | 5 | `demote-west` | West follows east's new prefix again. Refuses while east is still held. |
@@ -192,10 +192,12 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
   publish events to their own topic, both subscribed to the public endpoint with
   about 59 minutes of retries, and the endpoint accepts only those two topics.
   The standby still refuses events (it can't write); the retries carry them past a
-  fail-back. Not yet shown in a drill. Safety never depended on this: SES's own
-  bounce and complaint suppression is on in both regions.
-- Logout on the standby: deployed 2026-12-18 (recorded in S3, checked by every
-  region, applied to the database when a writer starts). Not yet shown in a drill.
+  fail-back. Proven in production 2026-12-19 (S22). Until PR #42 (2026-12-19) no
+  event had ever updated a status, because SES event publishing names the field
+  `eventType`. Safety never depended on this: SES's own bounce and complaint
+  suppression is on in both regions.
+- Logout on the standby: recorded in S3, checked by every region, applied to the
+  database when a writer starts. Proven in production 2026-12-19 (S21).
 - After a password change, the standby accepts the old password for up to its
   follow interval (15 s).
 
@@ -221,4 +223,5 @@ Kept in sync with [`TESTING.md`](TESTING.md) section 3.
 | 2026-12-18 | Writes refused during a switch must be visible and must not duplicate email | Drills C and D reproduced both |
 | 2026-12-18 | Standby logouts recorded in S3; this check fails OPEN | Owner chose to close the S18 gap; a logout courtesy must not take the site down |
 | 2026-12-18 | SES events from both regions, long SNS retries, topic allow list | Owner chose to close the S19 gap; the standby still refuses events, retries carry them over |
+| 2026-12-19 | `reconcile-to-east` ignores late compaction files | A replaced container's compaction aborted a correct fail-back; new writes still abort |
 | 2026-12-18 | A returning east no longer needs a manual hold | S16 passed in production: east returned as a follower, site stayed on west, 0 lost |

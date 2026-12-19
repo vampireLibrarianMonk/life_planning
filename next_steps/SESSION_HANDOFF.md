@@ -96,8 +96,10 @@ In priority order. Each needs the owner's go-ahead where marked.
    `TESTING.md` sections 9 to 12. It found two open items: files deleted on east
    stay in west's bucket (backlog A7), and a video cut by a failover can't finish
    on the other region (A8).
-2. **Backlog A7 (west keeps deleted files).** Decide whether a delete must be final
-   everywhere, then build the sweep with a dry run. Needs the owner's say-so.
+2. **Backlog A7 (west keeps deleted files).** Decided: final everywhere, west one week
+   behind east. `deploy/west_delete_sync.py` is built; check whether it merged, then
+   get the owner's go-ahead and run `show`, `apply`, `check`, then `backfill` (dry run,
+   then `--db` and `--delete`). Record it in `TESTING.md`.
 3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1

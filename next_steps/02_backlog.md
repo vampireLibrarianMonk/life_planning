@@ -46,6 +46,15 @@ mutation-checked six ways. Both uploads buckets already abort incomplete
 multipart uploads after 7 days (`get-bucket-lifecycle-configuration`), so no
 lifecycle change is needed.
 
+### A6. Remove a leftover test account (owner's approval)
+
+The upload test U12 created the read-only user `drill-ro-530f98` in production
+(users 9 to 10). Nobody knows its password, and it has no profile access beyond
+read-only. The app has no route to list or delete users, so it needs either a small
+admin-only delete route (with tests) or a one-off database change on east, which
+should be the owner's call. It was made by a one-off script, not by
+`upload_drill.py`, which creates no accounts.
+
 ### A3. Delete the failover test data (after 2026-12-25 11:55 UTC)
 
 1,032 objects, 682 MiB, under Object Lock until then (checked 2026-12-19).

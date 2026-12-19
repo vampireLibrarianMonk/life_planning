@@ -1,6 +1,6 @@
 # Photo and video upload tests, both regions
 
-Status: **U1 and U9 done 2026-12-19 (both pass); the rest not run.** Results go in [`TESTING.md`](TESTING.md) as scenarios
+Status: **U1, U3 to U12 and U17 (east part) done 2026-12-19, all pass. Not run: U2, U13 to U16.** Results go in [`TESTING.md`](TESTING.md) as scenarios
 U1 and up. Run it with [`../drill/RUNBOOK.md`](../drill/RUNBOOK.md) for the
 failover steps.
 
@@ -72,7 +72,7 @@ traffic is not touched.
 | U9 | **Done 2026-12-19, passes** (`TESTING.md` section 9). **Abandon and retry.** Initiate `v-40m`, upload 2 parts, stop. Then upload the whole file again with the same login. | Before the fix: **409 and stuck**. After it: the retry succeeds at once, and `list-multipart-uploads` no longer shows the abandoned session. A second login retrying within an hour still gets 409; after an hour it succeeds. |
 | U10 | Delete a pending upload. | `list-multipart-uploads` for the bucket shows none left. |
 | U11 | Forged or wrong checksum on a part; finalize with a missing part. | S3 or the app refuses; no ready row. |
-| U12 | A read-only (grandparent) account tries to upload. | 403, nothing stored. |
+| U12 | A read-only (grandparent) account tries to upload. | 403, nothing stored. **The app can't delete users, so this test leaves an account in production. Don't repeat it without the owner's approval; the unit tests (`test_gallery.py`, `test_upload_authz.py`) already cover this.** |
 
 ### Phase 2. West after promotion (inside a planned failover)
 
@@ -104,15 +104,17 @@ the cost is one 5-minute read-only window.
 3. Run Phase 0, then Phase 1, then Phase 2 in one planned failover, then Phase 3.
 4. Record each as U1 and up in `TESTING.md`; failures go in its defect table.
 
-## Tool to build first
+## The tool
 
-`deploy/drill/upload_drill.py`, beside `drill.py`, using the same login, state
-file and throwaway profile (never profile 1):
+`deploy/drill/upload_drill.py`, **built and used 2026-12-19**, beside `drill.py`. It
+uses the same login, state file and throwaway profile, and refuses profile 1:
 - `make` writes the test files and a manifest of SHA-256 values.
 - `photo <file>` posts to `/gallery/`; `video <file>` runs initiate, part PUTs
   (with `x-amz-checksum-sha256`, as the browser does) and finalize.
-- `--region west` adds the `--connect-to` mapping; `--abandon-after N` stops
-  after N parts.
+- `--west-direct` (with `LP_WEST_HOST`, the west service's own host name) sends
+  site requests to west without moving traffic; `--abandon-after N` stops after N
+  parts. The session cookie is kept in `~/lp_upload_cookies.txt` (mode 600) and
+  reused, because the app allows 10 logins per 5 minutes.
 - `verify` downloads every recorded item and compares SHA-256.
 - Prints one line per step with the HTTP status and which region answered.
 

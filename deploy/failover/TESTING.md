@@ -38,6 +38,17 @@ fail-back (`drill.py verify`).
 | U1 | WAF parity: the same login-less bodies sent to both regions (tiny, 60 KB binary, `<script>`, SQL, URL-in-URL) | **PASS (prod)** | 12-19 | Before the fix west answered 403 for the `<script>` body. After adding west's 3 missing overrides, west answers 503 for all five (the standby refuses writes after the WAF has let the request through); east answers 401. Path traversal, query-string XSS and a missing user-agent still get 403 on both. Section 9. |
 | U9 | Abandon a video upload, then retry the same file (20 MiB, 3 parts, 2 sent) | **PASS (prod)** | 12-19 | Retry accepted at once; abandoned S3 session aborted; the first attempt then got 409 at finalize; gallery showed one item; download SHA-256 matched. Section 9. |
 
+| U3 | S3 preflight from the site's origin, both uploads buckets | **PASS (prod)** | 12-19 | Both answer 200 allowing `PUT, GET, HEAD`, headers `content-type, x-amz-checksum-sha256`, exposing `ETag`; another origin gets 403. Section 10. |
+| U4 | Authenticated upload (photo and video) sent to west while it is the standby | **PASS (prod)** | 12-19 | 503 with the standby message; not 403, not 500. Section 10. |
+| U5 | Photos on east: 68 B, 2 MB, a body with script, SQL and URL text, 24 MB | **PASS (prod)** | 12-19 | All 201; every download's SHA-256 matched. |
+| U6 | A 26 MB photo | **PASS (prod)** | 12-19 | 400 "File too large (max 25 MB)"; nothing stored. |
+| U7 | Videos by multipart to S3: 20 MiB (3 parts), 40 MiB (5 parts) | **PASS (prod)** | 12-19 | Every part 200 with an ETag; finalize `ready`; SHA-256 matched. |
+| U8 | The same video again | **PASS (prod)** | 12-19 | Answered "existing", same id, no transfer. |
+| U10 | Abandon 2 of 6 parts, then delete the pending upload | **PASS (prod)** | 12-19 | The S3 session appeared in `list-multipart-uploads`, then was gone after the delete. |
+| U11 | Wrong bytes, mismatched checksum, finalize with a missing part, finalize with a forged ETag | **PASS (prod)** | 12-19 | S3 400, S3 403, app 400, app 409; the upload never reached the gallery. |
+| U12 | Read-only account tries both upload paths | **PASS (prod)** | 12-19 | 403 on both. Left a throwaway account behind (defect in section 4). |
+| U17 | Teardown of the drill profile (east part) | **PASS (prod)** | 12-19 | 8 blobs removed; no incomplete uploads in either bucket; Robert's media and entries unchanged. |
+
 ### In local containers against real S3
 
 | # | Scenario | Status | Date | Result |
@@ -116,6 +127,7 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-19 | **No delivery event had ever updated a status** (SES sends `eventType`, the code read `notificationType`) | S22 baseline | Read both (PR #42) | fixed, proven (S22) |
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
 | 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
+| 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app has no way to list or delete users, and the one-off script that made it generated a password and did not keep it. Not removed by hand | U12 | `upload_drill.py` has no command that creates accounts. The account has a random password nobody holds; remove it with the owner's approval (backlog A6) | **open, harmless** |
 | 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, deployed and verified in production (U9)** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
@@ -281,3 +293,35 @@ route, after confirming none had an object in S3. The gallery still shows items 
 **4 ready, 37 deleted, none pending**; 689 entries, contacts 1 to 5, 9 users, one
 profile. No incomplete multipart session in either uploads bucket. **This is the
 baseline to use from now on.**
+
+## 10. Phase 0 and 1 of the upload series (2026-12-19, 13:00 to 13:35 EST)
+
+Tool: `deploy/drill/upload_drill.py`, tested first against a local server on a
+throwaway database (photos, both videos, duplicate, an abandoned upload, a retry),
+with two mutation checks: corrupting one stored byte and deleting one stored file
+each made `verify` fail (exit 1). It logged in once for 12 commands (session
+reuse).
+
+East was primary (owner record E v7), west standby, throwaway profile id 2.
+Traffic and roles did not change.
+
+- **U3.** `OPTIONS` to each bucket with the site's origin. Both allow `PUT, GET,
+  HEAD` and the two headers the browser sends, and expose `ETag`. A wrong origin
+  gets 403.
+- **U4.** West reached directly. The standby refuses the upload with 503 before any
+  data is read. After the WAF fix the request gets that far; a 403 would be the WAF.
+- **U7.** 20 MiB in 3 parts and 40 MiB in 5 parts, as the browser does: each part
+  with `x-amz-checksum-sha256`. All parts 200.
+- **U11.** A part whose bytes don't match its signed checksum: S3 400. A header
+  checksum different from the signed one: S3 403. Finalize without part 3: app
+  400. Finalize with a forged ETag: app 409. The media row never became `ready`.
+
+**After:** both uploads buckets have no incomplete multipart upload. From a
+restored copy of east's replica (integrity `ok`): one profile, 689 entries,
+contacts 1 to 5, profile 1 media 4 ready and 37 deleted with none pending, no
+media for any other profile. **Users: 10, one more than the 9 before**, the
+throwaway read-only account.
+
+**Not run:** U2 (west WAF logging is off, so a WAF block there can't be named;
+east's is on), U13 to U16 (inside a planned failover). The 20 MiB and 40 MiB
+videos used the multipart path; the real phone video is still backlog A4.

@@ -87,8 +87,8 @@ In priority order. Each needs the owner's go-ahead where marked.
      overrides; a body containing `<script>` gets 403 on west and 401 (reached the
      app) on east. Show the owner before/after ACL JSON and a rollback command,
      get a go-ahead, then apply.
-   - **Stuck video retry (backlog A5).** An abandoned upload makes the same file
-     fail with 409 until the pending row is deleted. Fix with tests.
+   - **Stuck video retry (backlog A5).** Fixed in code on
+     `fix/stale-pending-upload`; check whether it merged and deployed, then run U9.
    Then build `deploy/drill/upload_drill.py`, and run phases 0 to 3. Record
    results in `TESTING.md` as U1 and up.
 2. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`

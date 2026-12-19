@@ -1,12 +1,20 @@
-# Email events and standby logout across regions: design (2026-12-18)
+# Email events and standby logout across regions
 
-Owner decision 2026-12-18: do both follow-ups from Drills B and C. Built in PR #40,
-deployed and enabled 2026-12-18. Kept with the failover docs; results go in
-`deploy/failover/TESTING.md` (S19, S18).
+**Status (2026-12-19): both live and proven in production** (`TESTING.md` S21 and
+S22). Sections 1 and 2 are the design as approved on 2026-12-18; sections 3 to 5
+record what testing found and fixed (PRs #40 to #42).
+
+In one paragraph: each region's SES configuration set publishes delivery,
+bounce and complaint events to its own SNS topic. Both topics post to the
+public site, so whichever region serves it receives them; SNS retries for about
+59 minutes, so events that arrive while the site is read-only wait for a writer.
+Only those two topics are accepted. A logout on the read-only standby is
+recorded in S3 (`revocations/<user>.json`), checked by every region, and copied
+into the database when a writer starts.
 
 ## 1. Delivery status for mail sent from a promoted west (S19)
 
-### Today
+### Before (2026-12-18)
 - Only us-east-1's SES configuration set `life-planning` has an event
   destination (SNS topic `life-planning-email-events`, us-east-1, subscribed
   over HTTPS to `https://life-planning.my-deployment.com/api/email/events`).
@@ -49,7 +57,7 @@ send under 100 emails a month.
 
 ## 2. Logout on the standby (S18)
 
-### Today
+### Before (2026-12-18)
 `/api/auth/logout` on a standby clears the cookie but cannot bump the user's
 `token_version` (the database is read-only). A copy of the token stays valid in
 both regions until it expires (30-day sessions).

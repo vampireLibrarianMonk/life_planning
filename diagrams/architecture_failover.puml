@@ -20,12 +20,12 @@ east -> rec : background re-read every 1 s
 
 == East fails ==
 east -[#red]x dns : /api/health stops answering
-note over dns : 3 failed checks at 30 s\nmeasured 139 s to switch
-dns -> west : traffic to west (still read-only: writes 503)
+note over dns : 3 failed checks at 30 s\nmeasured 139 s and 155 s to switch
+dns -> west : traffic to west (read-only: saves get 503\nand the browser says "NOT saved")
 op -> rec : promote-west writes owner = W\n(BEFORE deploying west)
 op -> west : promote-west deploys west as writer\nseeded from its copy of east's data
-west -> west : gate waits 25 s (drain), then commits
-b -> west : reads and writes
+west -> west : gate: owner = W; boots as writer\n(waits out the rest of a 25 s drain if it\nboots within 25 s of the record changing)
+b -> west : reads and writes\n(4.5 to 5.5 min after east stopped)
 
 == East comes back by itself ==
 east -> rec : boot gate reads the record first
@@ -36,7 +36,7 @@ note over dns : site stays on west.\nThis was the 2026-12-17 split brain.
 
 == Fail-back (operator, the "all clear") ==
 op -> rec : freeze-west writes owner = N (nobody)
-west -> west : refuses writes (site read-only)
+west -> west : refuses writes (site read-only\nabout 10 min until release-east)
 op -> east : reconcile-to-east copies west's data\nto a NEW east prefix
 op -> rec : release-east writes owner = E
 op -> east : release-east deploys east as writer
@@ -45,11 +45,11 @@ dns -> east : traffic back to east
 op -> west : demote-west: west follows east again
 
 legend bottom
-  Active/passive, single writer. The owner record says who may write; the write
-  fence stops two containers in ONE region writing at once.
-  A writer that cannot read the record keeps writing for a 20 s lease, then refuses.
-  Status of each step: deploy/failover/TESTING.md.
-  Owner record: deployed 2026-12-18; east returning drilled in production (S16): PASS, 0 lost.
+  One writer at a time. The owner record says which region may write; the write
+  fence stops two containers in ONE region writing at once. A writer that cannot
+  read the record keeps writing for a 20 s lease, then refuses.
+  Every step here has passed in production with 0 confirmed writes lost
+  (S16, S21, S22 in deploy/failover/TESTING.md).
 end legend
 
 @enduml

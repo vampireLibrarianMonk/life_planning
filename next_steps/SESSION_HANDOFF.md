@@ -37,8 +37,8 @@ documents, then `next_steps/archive/`.
 - **Keep contacts id 1 "Prod live test" and id 3 "Terrie Flanigan".**
 - Copies of real data only in `mktemp -d` with `umask 077`; delete them after.
 - After any production drill, check Robert's data in a restored copy: **689
-  entries, 41 media rows (4 ready, 37 deleted, none pending), contacts 1 to 5, 9
-  users**. (Notes before 2026-12-19 said "17 live"; that counted 13 abandoned
+  entries, 41 media rows (4 ready, 37 deleted, none pending), contacts 1 to 5, 10
+  users (9 plus the throwaway read-only account `drill-ro-530f98`)**. (Notes before 2026-12-19 said "17 live"; that counted 13 abandoned
   pending rows, which the owner had deleted that day.)
 
 **Tooling habits that prevented real mistakes**
@@ -91,8 +91,9 @@ In priority order. Each needs the owner's go-ahead where marked.
      get a go-ahead, then apply.
    - **Stuck video retry (backlog A5).** Fixed in code on
      `fix/stale-pending-upload`; check whether it merged and deployed, then run U9.
-   Then build `deploy/drill/upload_drill.py`, and run phases 0 to 3. Record
-   results in `TESTING.md` as U1 and up.
+   Both are done, and `deploy/drill/upload_drill.py` is built. Phases 0 and 1 are
+   done (U1, U3 to U12). **Left:** U2 and phase 2 (U13 to U16, inside one planned
+   failover). Results are in `TESTING.md` sections 9 and 10.
 2. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1

@@ -2,7 +2,7 @@
 
 Every failover test, its result and its loss count. The design is in
 [`STRATEGY.md`](STRATEGY.md). Long write-ups of older drills are in
-`next_steps/02_backlog.md`; sections 7 and 8 below hold the two latest.
+`next_steps/archive/02_backlog_through_2026-12-19.md`; sections 7 and 8 below hold the two latest.
 
 Last updated: 2026-12-19.
 
@@ -51,11 +51,11 @@ fail-back (`drill.py verify`).
 | S19 | Email when a save is refused mid-send | **FAIL → fixed** | 12-18 | The same email was sent twice; fixed by recording the send first |
 | S20 | What a user sees saving on a read-only site (browser) | **FAIL → fixed** | 12-18 | The form closed and nothing was shown; now a "NOT saved" message and the text is kept |
 
-### Not yet tested
+### Closed, cannot be done
 
-| # | Scenario | Why not |
+| # | Scenario | Why it can't be done |
 |---|---|---|
-| S17 | A true loss of the us-east-1 region (S3 and the App Runner API unreachable) | AWS can't make a region unavailable to one account, and Fault Injection Service has no App Runner target. Closest substitutes: S6, S11 to S13, S16, and the operator check above. See `NEXT.md` section 2. |
+| S17 | A true loss of the us-east-1 region (S3 and the App Runner API unreachable) | **Closed 2026-12-19 as not testable.** AWS can't make a region unavailable to one account, and Fault Injection Service has no App Runner target. Closest substitutes, all passed: S6, S11 to S13, S16, and the operator check above. See `NEXT.md` section 2. Reopen only if the deployment moves to ECS. |
 
 ## 2. Automated tests and proofs
 
@@ -79,9 +79,9 @@ no test notices does not count as tested.
 See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't done.
 1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
    `scripts/cleanup_test_data.sh --delete`.
-2. S17, a true region loss: can't be simulated for App Runner; the closest
-   substitutes are S6, S11 to S13 and S16, plus an operator check with every
-   us-east-1 App Runner call failing (2026-12-19: `promote-west` still works).
+2. **Photo and video uploads on both regions**: fix west's WAF and the stuck
+   retry, then run the series in [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) (U1 to U17).
+3. S17, a true region loss: **closed as not testable** (see the table above).
 
 ## 4. Defects found by testing
 
@@ -111,6 +111,8 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-18 | A fake message to the events endpoint returned HTTP 500 | Probe after enabling | Check the topic first; bad certificate is 403 (PR #41) | fixed |
 | 12-19 | **No delivery event had ever updated a status** (SES sends `eventType`, the code read `notificationType`) | S22 baseline | Read both (PR #42) | fixed, proven (S22) |
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
+| 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1 | **open** |
+| 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9 | **open** |
 | 12-19 | With the owner record on, `release-east` couldn't undo an aborted failover; the runbook also named a variable that doesn't exist | Docs review | Allow record `W` with the explicit `RELEASE_WITH_WEST_PRIMARY=1`; runbook corrected | fixed, not yet drilled |
 
 Accepted, not fixed: during fail-back both regions fail their health checks and

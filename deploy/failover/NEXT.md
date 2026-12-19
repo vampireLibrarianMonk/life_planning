@@ -28,7 +28,7 @@ could match one, and never bypasses Object Lock. A delete adds a delete marker; 
 60-day noncurrent lifecycle removes the data afterwards. Dry run on 2026-12-19:
 0 deletable, 1,032 locked until 2026-12-25 11:55 UTC.
 
-## 2. A true loss of the us-east-1 region (S17)
+## 2. A true loss of the us-east-1 region (S17): closed, cannot be done
 
 **What it would prove:** that failover works when east's S3 and the App Runner
 control plane are unreachable, not just when east's containers stop.
@@ -90,7 +90,15 @@ Load Balancer per region alone would more than double the bill.
 keep the whole failover design (Litestream, the fence, the owner record, Route 53);
 only the container platform and `failover_control.sh`'s App Runner calls change.
 
-## 5. Small items
+## 5. West's WAF differs from east's (found 2026-12-19)
+
+West's WAF overrides only one of the four body rules that east puts in COUNT, so
+a photo under 20 MB uploaded while the site runs on west can be blocked. Proven
+2026-12-19: a body containing `<script>` gets 403 on west and reaches the app on
+east. The drills used tiny test images and didn't show it. Fix and test: backlog
+A1 and [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md).
+
+## 6. Small items
 
 - **4 old email messages** stay "submitted": their events were stored before the
   `eventType` fix and labelled "unknown". They could be re-applied; nobody has asked.

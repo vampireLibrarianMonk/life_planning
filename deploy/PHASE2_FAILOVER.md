@@ -16,8 +16,8 @@ full build, failover flipped last so the live app is never at risk mid-build.
 - **Standby:** us-west-2 (warm; App Runner min=1). **Correction 2026-12-11:**
   west does NOT continuously replay. It restores once at boot and then runs as
   a second Litestream writer into the west DB bucket, so after a failover it
-  serves data as of its last restart. See `next_steps/02_backlog.md`, "us-west-2
-  standby", for the evidence.
+  serves data as of its last restart. See `next_steps/archive/02_backlog_through_2026-12-19.md`,
+  "us-west-2 standby", for the evidence.
 - **Fix (built 2026-12-12, not yet enabled in prod):** `DB_ROLE=standby` makes
   west a read-only follower of **east's bucket directly** (`litestream restore
   -f`, ~2 s behind). It never writes the database or any replica. Enabling it

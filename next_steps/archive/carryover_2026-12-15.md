@@ -1,6 +1,6 @@
 # Carry-over log — 2026-12-15 07:45 EST (SUPERSEDED)
 
-> Superseded by [`carryover_2026-12-19.md`](carryover_2026-12-19.md). Kept for history.
+> Superseded by [`../SESSION_HANDOFF.md`](../SESSION_HANDOFF.md). Kept for history.
 
 Read this first after the conversation is compacted. It is the state of the
 work, written from live checks (git, AWS) at the time above. When this and the

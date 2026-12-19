@@ -1,7 +1,6 @@
 # Photo and video upload tests, both regions
 
-Status: **planned 2026-12-19, nothing in this file has been run yet** except the
-two checks marked "done". Results go in [`TESTING.md`](TESTING.md) as scenarios
+Status: **U1 and U9 done 2026-12-19 (both pass); the rest not run.** Results go in [`TESTING.md`](TESTING.md) as scenarios
 U1 and up. Run it with [`../drill/RUNBOOK.md`](../drill/RUNBOOK.md) for the
 failover steps.
 
@@ -57,7 +56,7 @@ traffic is not touched.
 
 | # | Test | Pass means |
 |---|---|---|
-| U1 | **WAF parity.** POST each of `p-tiny`, `p-2m`, `p-text` unauthenticated to both regions. | Same status from both. East answers 401 for all. Today: west 403 for the script body (**done 2026-12-19; fails**). |
+| U1 | **WAF parity.** POST each of `p-tiny`, `p-2m`, `p-text` unauthenticated to both regions. | East answers 401 for all. West, a standby, answers 503 (the standby refusal, after the WAF); **any 403 is a WAF block and a failure.** **Done 2026-12-19: failed before west's WAF was fixed, passes after (`TESTING.md` section 9).** |
 | U2 | WAF logs: for any 403, read the matching `aws-waf-logs-life-planning` entry and name the rule. | The rule that blocked is named, so the fix targets it. West logging may be off; east's is on. |
 | U3 | S3 reach from the browser's side: `OPTIONS` and `PUT` of a 1-byte part to a presigned URL from each region, with the site's `Origin`. | CORS allows it and S3 returns an `ETag` header. |
 | U4 | Standby refusal. Authenticated `p-2m` to west while it is a standby. | HTTP 503 with the standby message, **not** 403 and not 500. |
@@ -70,7 +69,7 @@ traffic is not touched.
 | U6 | Upload `p-26m`. | Refused with the "too large" message; nothing stored. |
 | U7 | Upload `v-20m` and `v-40m` by the multipart path. | Finalizes; part count 3 and 5; SHA-256 of the download matches. |
 | U8 | Upload `v-dup` after `v-20m`. | Answered "existing" with the same id, no new object. |
-| U9 | **Abandon and retry.** Initiate `v-40m`, upload 2 parts, stop. Then upload the whole file again with the same login. | Before the fix: **409 and stuck**. After it: the retry succeeds at once, and `list-multipart-uploads` no longer shows the abandoned session. A second login retrying within an hour still gets 409; after an hour it succeeds. |
+| U9 | **Done 2026-12-19, passes** (`TESTING.md` section 9). **Abandon and retry.** Initiate `v-40m`, upload 2 parts, stop. Then upload the whole file again with the same login. | Before the fix: **409 and stuck**. After it: the retry succeeds at once, and `list-multipart-uploads` no longer shows the abandoned session. A second login retrying within an hour still gets 409; after an hour it succeeds. |
 | U10 | Delete a pending upload. | `list-multipart-uploads` for the bucket shows none left. |
 | U11 | Forged or wrong checksum on a part; finalize with a missing part. | S3 or the app refuses; no ready row. |
 | U12 | A read-only (grandparent) account tries to upload. | 403, nothing stored. |
@@ -91,17 +90,16 @@ the cost is one 5-minute read-only window.
 
 | # | Test | Pass means |
 |---|---|---|
-| U17 | Teardown the throwaway profile. | The drill's media rows and S3 objects are gone from **both** uploads buckets; `list-multipart-uploads` is empty in both; Robert's data unchanged (689 entries, 41 media rows, 17 live). |
+| U17 | Teardown the throwaway profile. | The drill's media rows and S3 objects are gone from **both** uploads buckets; `list-multipart-uploads` is empty in both; Robert's data unchanged (689 entries, 41 media rows: 4 ready, 13 pending, 24 deleted). |
 
 ## Order and gates
 
 1. **Fix the two defects first**, each on its own branch and PR:
-   - West WAF: add the missing overrides (backlog A1). Needs your go-ahead;
-     before/after ACL JSON and a rollback command in the PR.
-   - Stale pending upload: **code fixed** on `fix/stale-pending-upload` (the same
-     user takes over at once; another user after 3,600 s; the S3 session is
-     aborted). Needs merge and deploy. The buckets already abort incomplete
-     multipart uploads after 7 days, so no lifecycle change is needed.
+   - West WAF: **done 2026-12-19** (backlog A1): west's overrides now equal east's.
+   - Stale pending upload: **done 2026-12-19**: PR #50, deployed to both regions
+     (the same user takes over at once; another user after 3,600 s; the S3
+     session is aborted). The buckets already abort incomplete multipart uploads
+     after 7 days, so no lifecycle change was needed.
 2. Build the test tool (below).
 3. Run Phase 0, then Phase 1, then Phase 2 in one planned failover, then Phase 3.
 4. Record each as U1 and up in `TESTING.md`; failures go in its defect table.

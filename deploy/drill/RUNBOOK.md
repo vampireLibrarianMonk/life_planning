@@ -93,7 +93,8 @@ python3 deploy/drill/drill.py teardown
 ```
 
 Then check Robert's data in a restored copy of east's replica (in a `mktemp -d`,
-deleted afterwards): 689 entries, 41 media rows (17 live), contacts 1 to 5. Record
+deleted afterwards): 689 entries, 41 media rows (4 ready, 13 pending, 24 deleted; 17 not deleted),
+contacts 1 to 5, 9 users. Record
 the result, the loss count and the timeline in `TESTING.md`.
 
 ## If something goes wrong

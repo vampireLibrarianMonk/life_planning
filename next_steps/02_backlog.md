@@ -7,24 +7,16 @@ Failover has its own documents in `deploy/failover/` (`STRATEGY.md`,
 
 ## A. Ready to do
 
-### A1. Make west's WAF match east's (found 2026-12-19; affects failover)
+### A1. Make west's WAF match east's: DONE 2026-12-19
 
-East's WAF puts four AWS Common Rule Set body rules in COUNT mode
-(`SizeRestrictions_BODY`, `CrossSiteScripting_BODY`, `SQLi_BODY`,
-`GenericRFI_BODY`), because their text patterns blocked real photo uploads
-(binary JPEG bytes look like XSS/SQLi; 2026-11-22). **West's WAF has only
-`SizeRestrictions_BODY` in COUNT** (checked 2026-12-19 with `wafv2 get-web-acl`).
-So while the site runs on west, a photo under 20 MB, which goes through the app
-rather than straight to S3, can be blocked with 403. **Proven 2026-12-19** with
-an unauthenticated POST to each region of a body containing `<script>`: east
-answered 401 (reached the app), west answered 403 (WAF). Bodies with SQL or URL
-patterns got through on both, so only the XSS rule is shown to differ. The
-failover drills used 68-byte test images, which don't trip those rules.
-
-- Fix: add the same three overrides to west's ACL. Capture before/after JSON and
-  a rollback command; it's a live security-control change, so get a go-ahead.
-- Then add a drill check: upload a real phone photo while west serves the site.
-- The longer-term item (A2) replaces global COUNT with a scoped exception.
+West's `AWSCommonRules` now lists the same four body-rule COUNT overrides as east
+(it had only `SizeRestrictions_BODY`). Applied with the owner's approval; the
+other rules are unchanged. Verified by probing both regions (test U1,
+`deploy/failover/TESTING.md` section 9): the `<script>` body that got 403 on west
+now reaches the app, and the controls (query-string XSS, path traversal, no
+user-agent) still get 403. Before and after ACLs and a rollback script are in
+`~/lp_waf_20261219/` (mode 700); keep until the next review. **Still to show:** a
+real phone photo uploading on west while it is the primary (U13).
 
 ### A1b. Upload test series (planned 2026-12-19)
 
@@ -40,19 +32,19 @@ rules stay BLOCK everywhere except the exact upload endpoints. Reconcile
 `deploy/SECURITY_REVIEW.md` (line 408 still calls this pending). Don't restore
 global BLOCK; it broke uploads.
 
-### A5. A stuck video upload can't be retried (found 2026-12-19)
+### A5. A stuck video upload can't be retried: DONE 2026-12-19
 
 `initiate_upload` creates a pending row with a unique `dedupe_key`. If the
 browser closes or a failover cuts the upload before `finalize`, the row stays,
 and the next attempt with the same file gets 409 "An identical upload is already
 in progress." Nothing lists or expires pending rows. Reproduced locally.
-**Fixed on branch `fix/stale-pending-upload` (PR pending):** the same user
+**Fixed in PR #50, deployed to both regions (image `20261219-170159`), verified in production by U9:** the same user
 retrying the same file takes over their own abandoned attempt at once; another
 user's attempt is replaced only after the presigned URLs expire (3,600 s). The
 takeover aborts the S3 session and marks the old row `failed`. Five tests,
 mutation-checked six ways. Both uploads buckets already abort incomplete
 multipart uploads after 7 days (`get-bucket-lifecycle-configuration`), so no
-lifecycle change is needed. Needs a deploy, then test U9 in production.
+lifecycle change is needed.
 
 ### A3. Delete the failover test data (after 2026-12-25 11:55 UTC)
 
@@ -61,6 +53,16 @@ lifecycle change is needed. Needs a deploy, then test U9 in production.
 `deploy/failover/NEXT.md` section 1.
 
 ### A4. Confirm a real phone video uploads (owner)
+
+**Also: 13 abandoned upload rows on Robert's profile** from the 2026-11-22 and
+11-23 troubleshooting (ids 12, 17, 20, 21, 22, 27 to 29, 34 to 38: the 56 MB
+`IMG_2513.mov`, `IMG_9404.mov`, a 67 MB mp4 and others, status `pending`). They
+never show in the gallery and hold no storage (their S3 sessions expired; the
+bucket has no incomplete uploads), but they were counted as "17 live" in earlier
+baselines. Left alone because profile 1 is off limits. With the retry fix, the
+owner re-uploading any of those files now works. Delete them only on the owner's
+say-so.
+
 
 Multipart upload shipped in 0.7.1 and two synthetic 40 MiB uploads finished in
 production (CHANGELOG). The owner's original failing phone video, in Safari and

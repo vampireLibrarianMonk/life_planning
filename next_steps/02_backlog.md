@@ -46,14 +46,24 @@ mutation-checked six ways. Both uploads buckets already abort incomplete
 multipart uploads after 7 days (`get-bucket-lifecycle-configuration`), so no
 lifecycle change is needed.
 
-### A6. Remove a leftover test account (owner's approval)
+### A6. Remove a leftover test account: route built, needs merge, deploy, use
 
 The upload test U12 created the read-only user `drill-ro-530f98` in production
-(users 9 to 10). Nobody knows its password, and it has no profile access beyond
-read-only. The app has no route to list or delete users, so it needs either a small
-admin-only delete route (with tests) or a one-off database change on east, which
-should be the owner's call. It was made by a one-off script, not by
-`upload_drill.py`, which creates no accounts.
+(users 9 to 10). Nobody holds its password and nothing references it (checked
+against all 8 tables that point at users). It was made by a one-off script, not by
+`upload_drill.py`.
+
+**Built on `feat/delete-user-route` (PR pending):** admin-only
+`DELETE /api/auth/users/{id}?confirm_username=<name>`. It refuses yourself, the
+last admin, a wrong typed name, and any user that a row still points at (found from
+the schema, so new tables are covered). Ten tests, mutation-checked eight ways.
+Run against a restored copy of the real data, it refused Robert (his profile points
+at him) and the caller, and removed the drill account. **It also removed Sara,
+Terrie, `admin-readonly` and Pedro in that copy**, because nothing references them:
+the typed username is the only protection for those accounts. This is the first
+piece of Manager's Dashboard item B1; the list, edit and invite parts are not built.
+After merge and deploy: delete user 10 with it, then record the user count (back to
+9).
 
 ### A3. Delete the failover test data (after 2026-12-25 11:55 UTC)
 

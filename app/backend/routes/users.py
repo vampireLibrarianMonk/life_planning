@@ -1,6 +1,7 @@
 """User management and authentication routes."""
 
 import hashlib
+import logging
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
@@ -19,8 +20,8 @@ from auth import (
     verify_password,
 )
 from config import IS_AWS
-from database import get_db
-from models import User
+from database import Base, get_db
+from models import Role, User
 from schemas import (
     ChangePasswordRequest,
     LoginRequest,
@@ -220,6 +221,67 @@ def register_user(
     db.commit()
     db.refresh(user)
     return user
+
+
+logger = logging.getLogger(__name__)
+
+
+def _user_references(db: Session, user_id: int) -> dict[str, int]:
+    """Rows in any table that point at this user, found from the schema itself.
+
+    Reading the foreign keys from the metadata means a table added later is
+    covered without anyone remembering to update this list.
+    """
+    found: dict[str, int] = {}
+    for table in Base.metadata.sorted_tables:
+        for fk in table.foreign_keys:
+            if fk.column.table.name != "users":
+                continue
+            n = db.query(table).filter(table.c[fk.parent.name] == user_id).count()
+            if n:
+                found[f"{table.name}.{fk.parent.name}"] = n
+    return found
+
+
+@router.delete("/users/{user_id}", status_code=204)
+def delete_user(
+    user_id: int,
+    confirm_username: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Admin-only: permanently delete one user account.
+
+    Meant for accounts nobody uses (a test login, a person who left). It never
+    cascades: a user that anything still points at (a child's profile, profile
+    access, media, contacts, drafts, share links) is refused with the list, so no
+    one's data is removed or orphaned. The caller must type the username, so a
+    wrong id can't delete a real person. Outstanding sessions end at once, because
+    the account no longer exists.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if confirm_username != user.username:
+        raise HTTPException(
+            status_code=400, detail="confirm_username must match the account's username"
+        )
+    if user.id == admin.id:
+        raise HTTPException(status_code=409, detail="You can't delete your own account")
+    if user.role == Role.admin and db.query(User).filter(User.role == Role.admin).count() <= 1:
+        raise HTTPException(status_code=409, detail="You can't delete the last admin")
+    refs = _user_references(db, user.id)
+    if refs:
+        listing = ", ".join(f"{k} ({n})" for k, n in sorted(refs.items()))
+        raise HTTPException(
+            status_code=409,
+            detail=f"This account is still referenced by: {listing}. Nothing was deleted.",
+        )
+    db.delete(user)
+    db.commit()
+    logger.warning(
+        "user deleted: id=%s username=%s by admin id=%s", user_id, confirm_username, admin.id
+    )
 
 
 @router.post("/setup-token/{username}", response_model=SetupTokenResponse)

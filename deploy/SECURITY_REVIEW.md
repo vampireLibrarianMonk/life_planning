@@ -72,8 +72,12 @@ Regional failover & fail-back (Route 53 health-checked DNS):
 - **Password hashing:** bcrypt via `passlib`/`bcrypt` (`auth.hash_password` /
   `verify_password`). No plaintext passwords stored or emailed.
 - **Sessions:** JWT (HS256), signing key from Secrets Manager in AWS
-  (`config.get_jwt_secret`; `auth.py:15-17`). **TTL 2 hours**
-  (`ACCESS_TOKEN_EXPIRE_MINUTES = 120`) — short-lived by design.
+  (`config.get_jwt_secret`; `auth.py:15-17`). **TTL 30 days**
+  (`ACCESS_TOKEN_EXPIRE_MINUTES = 43200`, since commit `01f6e9d`; the earlier 2 hours
+  expired sessions mid-upload). A session can be ended early three ways: logout or a
+  password change bumps that user's `token_version`; a standby logout is recorded in S3
+  (`revocations.py`); and **rotating the JWT secret ends every session at once** (§13).
+  The key is read once per process, so a rotation takes effect when each region restarts.
 - **Account provisioning:** admins never set/receive a password. New users get a
   **one-time, 72h setup link** (hashed token stored, not the raw token);
   `must_change_password` blocks login until setup completes.
@@ -158,12 +162,14 @@ private.
   owning profile and applies the same per-profile access rule as all other
   profile data; unauthorized / unknown-key / path-escape requests return **404**
   (no existence oracle). Auth is taken from the httpOnly cookie first (so
-  `<img>`/`<video>` tags work without JS) with a `?token=` query fallback. Only
+  `<img>`/`<video>` tags work without JS). The former `?token=` query fallback was
+  removed in commit `b635b4a`: a session token in a URL would land in logs and history,
+  where header redaction can't reach it. Only
   after the access check does it mint a short-lived SigV4 presigned S3 URL (307)
   or stream locally (forced attachment disposition + nosniff). (Commits
   `a3a5806`, blob-authz 2026-10-27; `tests/test_upload_authz.py`.)
 - **Secrets:** admin creds + JWT secret in Secrets Manager (replicated to the
-  standby region); never in the repo. `.arn-env` (git-ignored) holds resource
+  standby region); never in the repo. The JWT secret was rotated on 2026-12-20 (§13). `.arn-env` (git-ignored) holds resource
   IDs only. Source reference PDFs live in a git-ignored `reference/` folder.
 - **Backup / delete:** profile **archive** (zip of per-domain JSON + blobs) with
   a **signed one-time token handshake** required before a **full-clean delete**
@@ -175,8 +181,10 @@ private.
 
 ## 5. Network / transport / headers
 
-- **AWS WAF** regional web ACL attached to the service; allow-lists `/api/health`
-  and the SPA; blocks unexpected paths. (`deploy/SECURITY_GATES.md` step 6.)
+- **AWS WAF** regional web ACL attached to the service in each region; allow-lists
+  `/api/health` and the SPA; blocks unexpected paths. (`deploy/SECURITY_GATES.md` step 6.)
+  **Both regions log every request** to `aws-waf-logs-life-planning` for 90 days, with the
+  `cookie`, `authorization` and `x-archive-token` headers **redacted before writing** (§13).
 - **Security headers** (middleware, `main.py`): `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, **HSTS**
   (1 year + subdomains), and a **Content-Security-Policy** (`default-src 'self'`,
@@ -220,6 +228,7 @@ private.
 
 | # | Item | Severity (self-assessed) | Status |
 |---|---|---|---|
+| R8 | Credentials recorded in logs | Medium (was) | **RESOLVED 2026-12-20**: WAF logs stored session cookies (136 tokens). Both regions now redact `cookie`, `authorization`, `x-archive-token` before logging; old log deleted; JWT secret rotated (§13). App logs checked over 7 days: no tokens |
 | R1 | JWT token theft via XSS | Low (was Medium) | **RESOLVED** — JWT moved to an httpOnly `SameSite=strict` `Secure` cookie (not JS-readable); `no-danger` lint blocks HTML sinks |
 | R2 | Admin + readonly see ALL profiles (no per-profile scoping) | Low (single family) | Accepted; `ProfileAccess` path exists for future non-family users |
 | R3 | `require_private_access` (legacy, role-only) still defined | Low | Superseded by profile-aware guard; consider removing to avoid misuse |
@@ -322,10 +331,10 @@ _Update 2026-10-27 — read-only verification done; one real finding surfaced._
    `mrk-4e4cf93c38474f2d8bb7e294180eb6f0`, MultiRegion=true, Enabled. Still
    confirm the west replica key + that west can decrypt on failover, and the key
    policy is decrypt-to-role-only / no wildcards.
-3. **Secrets** — establish rotation for admin + JWT secrets (per-process
-   `lru_cache` ⇒ takes effect on redeploy); CloudTrail alert on `GetSecretValue`
-   by any non-instance principal. (Not done unattended — rotation invalidates
-   live tokens.)
+3. **Secrets** — **JWT secret rotated 2026-12-20** (§13): new value with no `previous` key,
+   then both regions restarted, since the key is cached per process. The admin-credential
+   secret has not been rotated. Still open: a CloudTrail alert on `GetSecretValue` by any
+   non-instance principal.
 4. **IAM** — instance-role S3/KMS scoped (no `*`); `house-user` MFA + stale-key
    rotation; root MFA/no-root-keys; CloudTrail multi-region on. (Not unattended —
    lockout risk.)
@@ -692,7 +701,23 @@ values, and the log group holding them was deleted at 13:26. Real session cookie
 window would also have been stored, and were removed by the same delete. The lesson: when
 turning on redaction, wait for it to settle and check with a canary before relying on it.
 
-**Not done: invalidating existing sessions.** The stored tokens are deleted, but anything that
-read the log before then could still hold one. Invalidating every session (rotating the JWT
-signing secret, or bumping each user's `token_version`) would close that, at the cost of logging
-everyone out once. Offered to the owner as an optional extra; not done. Recorded in the backlog.
+**Every session ended (owner-approved, 2026-12-20 16:46 UTC).** The stored tokens were deleted,
+but a copy taken before then could still have worked until about 2027-01-19. So:
+
+1. The JWT secret (`life-planning/jwt-secret`) got a new random 64-byte value, stored as a bare
+   string with **no `previous` key**, so `auth.decode_token` has nothing old to fall back to. The
+   old version stays as `AWSPREVIOUS` in Secrets Manager, which the app never reads. The west
+   replica synced within seconds.
+2. Both regions were restarted on the same image (east, then west), because the key is read once
+   per process (`lru_cache`). The site stayed up; the write fence moved east to generation 3.
+
+**Proof.** A session token captured before the rotation (kept in a mode-600 file, never printed,
+destroyed afterwards) got **401 on east and on west**, both as a cookie and as a Bearer header. A
+fresh login worked on east, and its new session worked on west. The archive-and-delete flow, whose
+short-lived token uses the same key, still worked on a throwaway profile. Share links and setup links
+don't depend on this key (they are random tokens stored as hashes), so they were unaffected.
+
+**Also checked: app logs.** A bounded query over 7 days of both regions' App Runner logs found no
+line with a share-link path, a `token=` URL, the cookie name or a Bearer header.
+
+**Effect on users:** everyone logs in again once.

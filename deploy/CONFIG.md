@@ -27,7 +27,7 @@ These are independent of `DEPLOY_MODE`. Defaults come from the code.
 | `DATABASE_URL` | `sqlite:///<backend>/life_plan.db` | SQLAlchemy URL. Point local test servers at a writable file. |
 | `DB_REPLICA_BUCKET` | (unset) | S3 bucket Litestream replicates the SQLite DB to (AWS). |
 | `PRESIGN_TTL_SECONDS` | `3600` | Lifetime of presigned S3 URLs, in seconds. |
-| `SECRET_KEY_PREVIOUS` | (unset) | Previous JWT key, accepted during a key rotation. |
+| `SECRET_KEY_PREVIOUS` | (unset) | Previous JWT key, accepted during a key rotation (local mode; in AWS the JSON secret's `previous` field). Leave it out to end every session at once. |
 | `NOTIFY_EMAIL_BACKEND` | `console` | `console` prints emails (dev); `ses` sends through SES. |
 | `SES_SENDER` | (unset) | From address, e.g. `no-reply@life-planning.my-deployment.com`. Falls back to `NOTIFY_EMAIL_FROM`. |
 | `SES_CONFIG_SET` | (unset) | SES configuration set for delivery/bounce/complaint events (prod: `life-planning`). |
@@ -116,7 +116,10 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 - In `aws` mode the admin credential is **re-synced from Secrets Manager on
   every boot**, so rotating the secret rotates the login (idempotent).
 - The JWT secret is never hardcoded; it is read from Secrets Manager in `aws`
-  mode.
+  mode, once per process, so a rotation takes effect on restart
+  (`deploy/FOLLOW_UPS.md` has the runbook).
+- WAF logs in both regions redact `cookie`, `authorization` and `x-archive-token`
+  before writing, and keep 90 days.
 - `.env`, `life_plan.db`, and `uploads/` are git-ignored and docker-ignored.
 
 ## Admin credential already provisioned

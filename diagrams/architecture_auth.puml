@@ -7,13 +7,16 @@ actor Browser as b
 participant "App Runner\n(FastAPI + SPA)" as api
 participant "Guards\n(auth.py deps)" as guard
 database "SQLite" as db
+participant "AWS WAF\n(both regions)" as waf
 participant "Secrets Manager\n(JWT secret)" as sec
 
 == Login ==
-b -> api : POST /api/auth/login  (username, password)
+b -> waf : POST /api/auth/login
+waf -> waf : log the request with cookie,\nauthorization and x-archive-token\nREDACTED (90-day retention)
+waf -> api : POST /api/auth/login  (username, password)
 api -> api : throttle by IP+username\n(10 / 5 min → 429)
 api -> db : fetch user, bcrypt verify
-api -> sec : sign JWT (HS256, 30-day TTL)
+api -> sec : sign JWT (HS256, 30-day TTL)\nwith the current secret only
 api --> b : Set-Cookie: lp_auth\n(HttpOnly · Secure · SameSite=strict,\nmax-age = token TTL)
 note right of b
   Token is NOT readable by JS.
@@ -37,9 +40,20 @@ alt authorized
   api --> b : 200 + data
 else not owner / readonly on private
   guard --> b : 403
-else no / bad token
+else no / bad / revoked token
   api --> b : 401
 end
+note over b, api
+  Credentials never appear in a URL: the session is a cookie,
+  share and setup tokens are stored only as hashes.
+end note
+
+== Ending every session at once ==
+note over api, sec
+  Rotate the JWT secret (no "previous" key) and restart
+  both regions: every existing token fails to verify (401)
+  and everyone logs in again. Done 2026-12-20.
+end note
 
 == Media (img / video) ==
 b -> api : GET /api/uploads/{key}\n(cookie sent automatically)

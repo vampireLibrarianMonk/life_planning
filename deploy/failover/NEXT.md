@@ -105,8 +105,8 @@ A1 and [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md).
   final everywhere, one week behind east; `deploy/west_delete_sync.py` did it on
   2026-12-19 (`TESTING.md` section 13). One related gap was confirmed in a drill (section 14): a file east made and a user
   deletes while west is primary stayed live in east's bucket (backlog A9). The fix,
-  `west_deletes_to_east.py` inside `reconcile-to-east`, is built and checked on the real
-  buckets (section 15); it still needs one more failover drill.
+  `west_deletes_to_east.py` inside `reconcile-to-east`, was proven in a second failover
+  drill (sections 15 and 16).
 - **A video cut by a failover can't finish on the other region** (finalize returns
   409; a retry works). Backlog A8. Accepted for now.
 

@@ -51,7 +51,7 @@ The back-filled files leave west on 2027-02-24, 67 days from their back-fill, no
 their original delete dates. **Interpretation used:** "one week later" means the
 permanent removal; a delete hides the file in west at once.
 
-### A9. A file east made and a user deletes on west stays in east's bucket (confirmed 2026-12-19)
+### A9. A file east made and a user deletes on west stays in east's bucket: DONE 2026-12-19
 
 **Confirmed in a drill (`TESTING.md` section 14, test U20).** The app deletes from its
 own region's bucket. Replication runs east to west only, and `reconcile-to-east` copies
@@ -67,15 +67,15 @@ It lasts until the profile is deleted, because profile deletion also removes the
 soft-deleted media. It needs a failover and a delete in the same window, so it is rare.
 It is the opposite of the owner's rule that a delete is final everywhere.
 
-**Fix built 2026-12-19 (PR pending): `deploy/west_deletes_to_east.py`, called from
+**Fixed 2026-12-19 (PR #60): `deploy/west_deletes_to_east.py`, called from
 `reconcile-to-east`.** For every key whose newest version in west is a delete marker made since
 promotion, if east still has it live, add a delete marker in east. It never touches a key east
 doesn't have or has hidden; it removes no version (recoverable for 60 days); it refuses more
 than 25 keys; it reads back the result; a failure only warns, so it can't stop a fail-back.
 14 tests, mutation-checked twelve ways, and run against the real buckets on a throwaway key
-(`TESTING.md` section 15). **Still to do: one more failover drill** with `upload_drill.py where`
-to see A hidden in both buckets after a real fail-back. The step runs from the repo, so it needs
-no deploy; it takes effect once merged.
+(`TESTING.md` section 15). **Proven in a second failover drill the same day (`TESTING.md` section 16, tests U22
+and U23):** the step found exactly one key, A, and hid it; A ended hidden in both buckets and the
+other four cases were unchanged. It runs from the repo, so it needed no deploy.
 
 ### A10. Four live files in east's uploads bucket that no row references: DONE 2026-12-19
 

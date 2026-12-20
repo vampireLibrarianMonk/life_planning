@@ -59,15 +59,15 @@ documents, then `next_steps/archive/`.
 **Writing style the owner wants**: plain, direct, short sentences; no em-dash
 chains, no filler, no closing summary of the summary.
 
-## 2. Production right now (verified 2026-12-19 18:00 EST, after the U13 to U16 failover)
+## 2. Production right now (verified 2026-12-19 20:45 EST, after the second delete drill)
 
 | | us-east-1 | us-west-2 |
 |---|---|---|
 | Role | primary (writer) | standby (read-only follower of east) |
 | Image | `20261219-214254`, `sha256:7f57db1fd2c3…` | same |
-| Replica path | `life_plan.db-reconciled-20261219-223415` | follows the same path |
+| Replica path | `life_plan.db-reconciled-20261220-012940` | follows the same path |
 | Write fence | generation 2 | not used |
-| Owner record | **E, version 10** (`writer-owner/owner.json`, west's DB bucket) | |
+| Owner record | **E, version 16** (`writer-owner/owner.json`, west's DB bucket) | |
 | Health checks | 6/6 | 6/6 |
 
 - Site: `https://life-planning.my-deployment.com`. Check with
@@ -95,12 +95,11 @@ In priority order. Each needs the owner's go-ahead where marked.
    video (backlog A4). `deploy/drill/upload_drill.py` is built. Results are in
    `TESTING.md` sections 9 to 13. Findings: files deleted on east stayed in west (A7,
    fixed; section 13), a video cut by a failover can't finish on the other region (A8, accepted),
-   and a file east made and a user deletes on west stayed in east (A9, fixed in code,
-   awaiting a re-drill).
-2. **Backlog A9, fix built, one drill left.** `deploy/west_deletes_to_east.py` is called
-   from `reconcile-to-east`; check that its PR merged, then run one more planned failover
-   with `upload_drill.py delete` and `where` (cases A to E, `TESTING.md` section 14) and
-   record whether A ends hidden in both buckets. A10 (four unreferenced files) is done.
+   and a file east made and a user deletes on west stayed in east (A9, fixed and
+   proven in section 16).
+2. **Backlog A9 and A10 are done and proven** (`TESTING.md` sections 15 and 16). Nothing
+   in the upload and delete series is open except U2 (west's WAF logging is off) and a
+   real phone video (A4).
 3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1

@@ -28,9 +28,9 @@ Last updated: 2026-12-19.
 - **Fail-back** is an operator step with an explicit all-clear. The site is
   read-only for about 9 to 14 minutes while west's data is copied back (13.5
   minutes in the 2026-12-19 run, which copied 7 uploads).
-- **Data:** in the five production drills run on the current tools, none of the
-  1,827 writes the site confirmed was lost (`TESTING.md` S1 to S5, S16, S21/S22,
-  U13 to U16, U20/U21).
+- **Data:** in the six production drills run on the current tools, none of the
+  2,013 writes the site confirmed was lost (`TESTING.md` S1 to S5, S16, S21/S22,
+  U13 to U16, U20/U21, U22/U23).
   The one drill that did lose writes (12, on 2026-12-17) is the reason the owner
   record exists. A real region failure could still lose the last few seconds
   (replication lag median 5.5 s).
@@ -179,8 +179,8 @@ would have to run `hold-east` before east returns.
 ## 8. Fail-back: the all-clear
 
 When east is healthy again. The site is read-only from step 1 to step 4 (measured
-9 to 10.5 minutes; 13.5 minutes on 2026-12-19, when `release-east` alone took 3
-minutes and 7 uploads were copied; 16 minutes once, because of a false abort since
+9 to 10.5 minutes; 11.5 to 13.5 minutes in three drills on 2026-12-19, when `release-east`
+alone took 3 to 4 minutes; 16 minutes once, because of a false abort since
 fixed).
 
 | Step | Command | What it does |
@@ -213,8 +213,8 @@ the test data is locked until 2026-12-25; and App Runner is closed to new custom
 
 Two gaps found by the upload drill (`TESTING.md` sections 12 and 13) are still open.
 A file east made and a user deletes while west is primary stayed live in east's uploads
-bucket after fail-back (backlog A9, confirmed in a drill). It is fixed in code, with
-`reconcile-to-east` now applying west's deletes to east, and awaits one more drill.
+bucket after fail-back (backlog A9, confirmed in a drill). It is fixed: `reconcile-to-east`
+now applies west's deletes to east, and a second drill proved it (`TESTING.md` section 16).
 A video upload cut by a failover can't finish on the other region; it fails with a
 clear 409 and a retry works (A8). Fixed the same day: west's WAF now matches east's
 (A1), an abandoned video upload no longer blocks its own retry (A5), and a file
@@ -249,3 +249,4 @@ removes its own (A7).
 | 2026-12-19 | `release-east` can undo an aborted failover with the record on, only with `RELEASE_WITH_WEST_PRIMARY=1` | Docs review: the runbook's escape hatch had stopped working |
 | 2026-12-19 | A delete is final in both regions: replicate delete markers east to west, and west removes old versions 7 days after east (67 days against east's 60). Container images are left to ECR | The upload drill showed west keeping every file deleted on east, including 22 of Robert's deleted media. The owner chose "final everywhere, one week behind east". `deploy/west_delete_sync.py` |
 | 2026-12-19 | `reconcile-to-east` also applies west's deletes to east (delete markers only, at most 25 keys, a failure only warns) | The delete drill showed a file east made and a user deleted on west stayed live in east. `deploy/west_deletes_to_east.py` |
+| 2026-12-19 | Treat the A9 fix as done after the second drill, not after the unit tests | The tests, the stubbed shell step and a check on the real buckets all passed before the drill; only the drill showed the step working inside a real fail-back |

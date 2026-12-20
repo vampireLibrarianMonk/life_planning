@@ -109,8 +109,8 @@ See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't don
    [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) is done except U2 (west's WAF logging is
    off) and a real phone video (backlog A4). Two defects it found are open: files
    deleted on east stay in west's bucket (fixed, section 13), and a video cut by a
-   failover can't finish. A delete made on west of a file that east made doesn't reach east: confirmed in a
-   drill (section 14, backlog A9).
+   failover can't finish. A delete made on west of a file that east made didn't reach east (section 14,
+   backlog A9): fixed in code, awaiting one more failover drill to prove it end to end.
 3. S17, a true region loss: **closed as not testable** (see the table above).
 
 ## 4. Defects found by testing
@@ -143,7 +143,7 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
 | 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
 | 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app had no way to list or delete users, and the one-off script that made it generated a password and did not keep it | U12 | Added the admin-only delete route (PR #54), deployed to both regions, and deleted the account through it the same day: users back to 9. `upload_drill.py` has no command that creates accounts | **fixed, verified in production** |
-| 12-19 | **A file made on east and deleted while west is primary stays in east's uploads bucket after fail-back** (backlog A9). The app deletes from its own region's bucket, replication runs east to west only, and `reconcile-to-east` copies new files but never applies deletes. Confirmed in a drill: A showed hidden in west and **live in east** after `release-east` and `demote-west`; the site and the database both say it is deleted | U20 | Not fixed. It lasts until the profile is deleted, because profile deletion removes soft-deleted media files too. A fix is proposed in backlog A9 | **open, confirmed** |
+| 12-19 | **A file made on east and deleted while west is primary stays in east's uploads bucket after fail-back** (backlog A9). The app deletes from its own region's bucket, replication runs east to west only, and `reconcile-to-east` copies new files but never applies deletes. Confirmed in a drill: A showed hidden in west and **live in east** after `release-east` and `demote-west`; the site and the database both say it is deleted | U20 | Not fixed. It lasts until the profile is deleted, because profile deletion removes soft-deleted media files too. A fix is proposed in backlog A9 | **fixed in code and checked on the real buckets; not yet re-drilled in a failover (section 15)** |
 | 12-19 | **A video upload cut by a failover can't finish on the other region.** The browser sends the remaining parts to the S3 bucket named in its presigned URLs (east's), then asks the site to finalize. After a failover the site is west, which tries to complete the session in **west's** bucket and fails with 409. The upload fails visibly and a retry works, but 3 of 5 parts were sent for nothing, and the half-finished session stays in east's bucket until S3 drops it after 7 days | U16 | None needed for safety: nothing wrong is stored, and the message is a clear 409. A fix would be to let finalize name the bucket from the session, or to say "upload failed, retry" in the browser. Not built | **open, accepted for now** |
 | 12-19 | **West's uploads bucket keeps files that were deleted on east.** Deleting a profile or a photo removes the file from the bucket of the region that served the request; replication is east to west and does not copy deletes. After this drill's teardown, east's bucket had none of the drill's files and west's had 16 (about 254 MiB, 17 counting a test file from the retry test). The same gap holds for Robert's earlier deletions: **22 of his 37 deleted media files are still in west's bucket**, none in east's | U17 | Not fixed, not harmful to the data: the rows are gone, so nothing links to the files, but a deleted photo of a child stays readable in west's bucket by key until someone removes it, which matters for a delete meant to be final. See backlog A7. Applied 2026-12-19 with `deploy/west_delete_sync.py` (12 tests, mutation-checked 11 ways) | **fixed, verified in production (section 13)** |
 | 12-19 | **An abandoned video upload blocks its own retry.** A second `initiate` for the same file returns 409 "already in progress" and nothing clears the pending row | Reading the code, then a local reproduction | Backlog A5; test U9. Fixed in code (`fix/stale-pending-upload`); **not deployed** | **fixed, deployed and verified in production (U9)** |
@@ -451,10 +451,9 @@ T+60 and west at T+67. For the 53 back-filled files west's clock starts on 2026-
 so they are removed from west on 2027-02-24, not at east's original dates, and they
 stay recoverable until then.
 
-**Not covered: a delete made while west is primary** (backlog A9). The app deletes
-from its own region's bucket, and west's bucket has no replication to east. So a file
-deleted during a west-primary window stays live in east's bucket after fail-back. This
-is read from the code and the replication settings; it has not been drilled.
+**Not covered here: a delete made while west is primary** (backlog A9). The app deletes
+from its own region's bucket, and west's bucket has no replication to east. This was
+confirmed in a drill later the same day (section 14) and fixed in section 15.
 
 ## 14. U20 and U21: deletes across one planned failover (2026-12-19, 18:46 to 19:10 EST)
 
@@ -511,4 +510,45 @@ generation 2, west standby on the same prefix, both health checks 6/6.
 **A separate finding from the checks around it** (backlog A10): east's uploads bucket
 holds 4 live files that no live row references: three old avatar files from October
 and a 68-byte drill photo from 2026-12-15, about 0.5 MiB in all. They predate today's
-drill. Their cause isn't established, and none was touched.
+drill. Their cause isn't established. Deleted with the owner's go-ahead the same
+day (section 15).
+
+## 15. The A9 fix, and four unreferenced files removed (2026-12-19, 19:35 to 20:30 EST)
+
+**The fix.** `deploy/west_deletes_to_east.py`, called from `reconcile-to-east` right
+after it copies the files west created. It lists the keys whose newest version in west's
+uploads bucket is a delete marker made since west was promoted (`DB_PROMOTED_AT`), and
+for each one that east still has live it adds a delete marker in east. It never touches a
+key east doesn't have or has already hidden, or one that is live in west; it removes no
+version, so the file stays recoverable in east for 60 days; it refuses more than 25 keys
+in one run; it reads back that every key is hidden afterwards. A failure of this step only
+warns and prints the command to run by hand, so it can't stop a fail-back.
+
+**Tests.** 14 in `tests/test_west_deletes_to_east.py`, using fake versioned buckets that
+mirror the drill's five cases (A to E). **Mutation-checked twelve ways**; ten were caught
+at once. Two were not: one is an equivalent mutation (a delete marker is never the newest
+version of a key that also has a newer live file in the same listing, so the "subtract
+hidden keys" line changes nothing), and one was a real gap: the parser's handling of a
+trailing `Z`, which Python 3.12 (the tests) accepts and Python 3.10 (the operator's)
+rejects. I added a test that fails if the `Z` reaches `fromisoformat`, and the mutation is
+now caught. The parser was also run under the real Python 3.10.
+
+**Checked on the real buckets, without a failover** (two throwaway keys under `a9-check/`,
+removed from both buckets afterwards, no versions left): both made on east and copied to
+west; A deleted on west only, leaving east live (the bug, reproduced); a dry run listed
+exactly A and changed nothing; the real run hid A in east, left B live, touched no key
+outside the test prefix; a second run deleted nothing. A wide dry run over the whole of
+today found 0 other keys.
+
+**What is not yet proven.** The shell step in `reconcile-to-east` was tested with a stubbed
+`python3` (it passes the promotion time and `--apply`; a failure prints a warning and the
+script carries on). It has not run inside a real fail-back. One more failover drill with
+`upload_drill.py where` should show A hidden in both buckets afterwards.
+
+**Four unreferenced files removed (backlog A10), with the owner's go-ahead.** Before
+deleting, a restored copy of east's current data (integrity `ok`, deleted afterwards)
+confirmed the same four keys were the only live files no row references and that neither
+of Robert's current avatars was among them. I deleted exactly those four keys in east
+(delete markers); the sync hid them in west within seconds; every old version is kept. East's
+live files went from 10 to 6, and Robert's two current avatars are still live. The key list
+is in `~/lp_a10_keys_20261219.json`.

@@ -274,8 +274,9 @@ Tagged (checked 2026-12-11):
 - **Secrets Manager** secrets (`life-planning/*`, both regions)
 - **Route 53** health checks (2), the `my-deployment.com` **hosted zone**, and
   the `my-deployment.com` **domain registration**
-- **CloudWatch** alarms (3) and **log groups** (5: app and service logs in each
-  region, plus `aws-waf-logs-life-planning`)
+- **CloudWatch** alarms (3) and **log groups** (6: app and service logs in each
+  region, plus `aws-waf-logs-life-planning` in each region: 90-day retention, with
+  the `cookie`, `authorization` and `x-archive-token` headers redacted)
 - **SNS** topics (`life-planning-alerts`, `life-planning-email-events`)
 - **SES** configuration set and identities
 - **IAM** roles (`life-planning-apprunner-instance`,

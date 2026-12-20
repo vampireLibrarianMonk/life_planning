@@ -64,6 +64,8 @@ fail-back (`drill.py verify`).
 | U22 | The delete drill repeated with the A9 fix in `reconcile-to-east` (cases A to E) | **PASS (prod)** | 12-19 | After `reconcile-to-east`, and again after fail-back, **A was hidden in both buckets** (it had been live in east in U20). B and E stayed live, C and D were as before. The step found exactly one key and printed it. Section 16. |
 | U23 | The same drill's writes | **PASS (prod)** | 12-19 | 524 attempts, 186 confirmed, **186 present, 0 lost**; 337 refused with 503 while read-only; one connection error (below). |
 
+| U2 | West's WAF logs requests, so a block on west can be named | **PASS (prod)** | 12-20 | West logging turned on; a blocked request was logged with its rule (`AWSCommonRules`). Credential headers are redacted in both regions. Section 17. |
+
 ### In local containers against real S3
 
 | # | Scenario | Status | Date | Result |
@@ -146,6 +148,7 @@ Every one was found by a test or drill, none by a user. Oldest first.
 | 12-19 | `reconcile-to-east` aborted a correct fail-back on a late compaction file | S21/S22 | Ignore compactions of copied data (PR #43) | fixed |
 | 12-19 | **West's WAF blocks a body that east allows** (3 of 4 body-rule COUNT overrides missing). Proven for a body containing `<script>`: east 401, west 403. Drills used 68-byte images and missed it | Backlog review (`wafv2 get-web-acl`), then a probe of both regions | Backlog A1; test U1. Added west's 3 overrides 2026-12-19 | **fixed, verified in production (U1)** |
 | 12-19 | **The U12 test left a throwaway read-only account in production** (`drill-ro-530f98`; users 9 to 10). The app had no way to list or delete users, and the one-off script that made it generated a password and did not keep it | U12 | Added the admin-only delete route (PR #54), deployed to both regions, and deleted the account through it the same day: users back to 9. `upload_drill.py` has no command that creates accounts | **fixed, verified in production** |
+| 12-20 | **East's WAF log stored login tokens.** Every request's `Cookie` header was logged; 136 distinct session tokens were stored, 128 not yet expired (30-day logins). Found while setting up west's logging (U2) | U2 preparation | Redact `cookie`, `authorization` and `x-archive-token` in both regions; 90-day retention; east's log group deleted and recreated to remove the stored tokens. `deploy/SECURITY_REVIEW.md` section 13 | **fixed, verified in production** |
 | 12-19 | **A file made on east and deleted while west is primary stays in east's uploads bucket after fail-back** (backlog A9). The app deletes from its own region's bucket, replication runs east to west only, and `reconcile-to-east` copies new files but never applies deletes. Confirmed in a drill: A showed hidden in west and **live in east** after `release-east` and `demote-west`; the site and the database both say it is deleted | U20 | Not fixed. It lasts until the profile is deleted, because profile deletion removes soft-deleted media files too. A fix is proposed in backlog A9 | **fixed and verified in a failover drill (sections 15 and 16)** |
 | 12-19 | **A video upload cut by a failover can't finish on the other region.** The browser sends the remaining parts to the S3 bucket named in its presigned URLs (east's), then asks the site to finalize. After a failover the site is west, which tries to complete the session in **west's** bucket and fails with 409. The upload fails visibly and a retry works, but 3 of 5 parts were sent for nothing, and the half-finished session stays in east's bucket until S3 drops it after 7 days | U16 | None needed for safety: nothing wrong is stored, and the message is a clear 409. A fix would be to let finalize name the bucket from the session, or to say "upload failed, retry" in the browser. Not built | **open, accepted for now** |
 | 12-19 | **West's uploads bucket keeps files that were deleted on east.** Deleting a profile or a photo removes the file from the bucket of the region that served the request; replication is east to west and does not copy deletes. After this drill's teardown, east's bucket had none of the drill's files and west's had 16 (about 254 MiB, 17 counting a test file from the retry test). The same gap holds for Robert's earlier deletions: **22 of his 37 deleted media files are still in west's bucket**, none in east's | U17 | Not fixed, not harmful to the data: the rows are gone, so nothing links to the files, but a deleted photo of a child stays readable in west's bucket by key until someone removes it, which matters for a delete meant to be final. See backlog A7. Applied 2026-12-19 with `deploy/west_delete_sync.py` (12 tests, mutation-checked 11 ways) | **fixed, verified in production (section 13)** |
@@ -608,3 +611,28 @@ pending, no rows for any other profile.
 
 **After:** east primary on `life_plan.db-reconciled-20261220-012940`, record **E v16**,
 fence generation 2, west standby on the same prefix, both health checks 6/6.
+
+## 17. U2: west's WAF logging, and credentials kept out of both logs (2026-12-20, 13:00 to 13:35 UTC)
+
+**West.** Created `aws-waf-logs-life-planning` in us-west-2 with 90-day retention, a delivery
+permission limited to that group and this account, and WAF logging with the `cookie`,
+`authorization` and `x-archive-token` headers redacted from the first request. A request that
+west's WAF blocks (a `<script>` query string) was logged as `BLOCK` with
+`terminatingRuleId: AWSCommonRules`, so a block on west can now be named. **U2 passes.**
+
+**What setting it up found.** Before changing anything, east's existing log was checked for
+what it records. It stored every request's `Cookie` header, and with it 136 distinct session
+tokens. Full finding, the principle adopted, and the fix: `deploy/SECURITY_REVIEW.md` section 13.
+In short: the same redaction in east, 90-day retention in both, and east's log group deleted and
+recreated to remove what was stored.
+
+**Proof.** Canary requests (a made-up token in all three headers) to each region, including one
+blocked request: every logged copy shows `REDACTED`, and the canary text appears nowhere. After
+the change the two groups held 164 (east) and 219 (west) events with no unredacted credential
+header and no token-shaped text.
+
+**East's redaction took about 10 minutes to settle** (13:08 to 13:18 UTC): canaries went from 7 of
+10 stored to 0 of 10. West, set up fresh, was redacted from its first request. Check with a canary
+after any logging change.
+
+Site and roles unchanged throughout; both health checks 6/6.

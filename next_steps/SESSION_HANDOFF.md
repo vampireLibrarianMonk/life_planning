@@ -56,6 +56,11 @@ documents, then `next_steps/archive/`.
   test notices is not tested.
 - Report honestly: say what was proven and what wasn't; don't round up.
 
+- **Never record a credential.** Cookies, `Authorization` and `X-Archive-Token` are
+  redacted at the source in both regions' WAF logs. When you read any log, count and
+  decode unsigned claims only; never print a token. After any logging change, prove it
+  with a canary (a made-up token) before relying on it.
+
 **Writing style the owner wants**: plain, direct, short sentences; no em-dash
 chains, no filler, no closing summary of the summary.
 
@@ -91,15 +96,15 @@ In priority order. Each needs the owner's go-ahead where marked.
      get a go-ahead, then apply.
    - **Stuck video retry (backlog A5).** Fixed in code on
      `fix/stale-pending-upload`; check whether it merged and deployed, then run U9.
-   **All done 2026-12-19** except U2 (west's WAF logging is off) and a real phone
-   video (backlog A4). `deploy/drill/upload_drill.py` is built. Results are in
+   **All done** (U2 on 2026-12-20) except a real phone video (backlog A4), which the owner
+   will do last, with you. `deploy/drill/upload_drill.py` is built. Results are in
    `TESTING.md` sections 9 to 13. Findings: files deleted on east stayed in west (A7,
    fixed; section 13), a video cut by a failover can't finish on the other region (A8, accepted),
    and a file east made and a user deletes on west stayed in east (A9, fixed and
    proven in section 16).
-2. **Backlog A9 and A10 are done and proven** (`TESTING.md` sections 15 and 16). Nothing
-   in the upload and delete series is open except U2 (west's WAF logging is off) and a
-   real phone video (A4).
+2. **Backlog A9 and A10 are done and proven** (`TESTING.md` sections 15 and 16). U2 is
+   done; see the security finding it led to (`SECURITY_REVIEW.md` section 13: WAF logs
+   stored login tokens; fixed). Optional follow-up: invalidate existing sessions (A11).
 3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1

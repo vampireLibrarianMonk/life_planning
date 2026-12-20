@@ -636,3 +636,20 @@ header and no token-shaped text.
 after any logging change.
 
 Site and roles unchanged throughout; both health checks 6/6.
+
+## 18. Every session ended by rotating the JWT secret (2026-12-20, 16:46 to 17:05 UTC)
+
+Owner-approved, to close the last gap from section 17. New secret value with no `previous` key;
+east restarted (16:46 to 16:54), then west (16:54 to 17:02), same image in both.
+
+| Check | Result |
+|---|---|
+| Token from before the rotation, as a cookie, on east | **401** |
+| Same token on west | **401** |
+| Same token as a Bearer header on east | **401** |
+| Fresh login on east; the new session on west | 200; 200 |
+| Archive-and-delete on a throwaway profile (its token uses the same key) | works |
+| Roles, owner record (E v16), health checks | unchanged; 6/6 after a brief 5/6 during east's restart |
+
+The write fence moved east from generation 2 to 3, as a restart should. Details:
+`SECURITY_REVIEW.md` section 13.

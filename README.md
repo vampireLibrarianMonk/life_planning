@@ -31,10 +31,13 @@ result: [`deploy/failover/TESTING.md`](deploy/failover/TESTING.md).
 
 ![Dual-region deployment](diagrams/architecture_deployment.png)
 
-Authentication uses a short-lived JWT carried in an httpOnly, `SameSite=strict`,
-`Secure` cookie (cookie-first, with a Bearer-header fallback for API clients).
-Authorization is enforced by per-profile guards applied as router-level
-dependencies.
+Authentication uses a JWT (30-day sessions) carried in an httpOnly,
+`SameSite=strict`, `Secure` cookie (cookie-first, with a Bearer-header fallback for
+API clients). Authorization is enforced by per-profile guards applied as router-level
+dependencies. No credential is ever recorded: both regions' WAF logs redact the
+cookie, `Authorization` and `X-Archive-Token` headers before writing and keep 90 days,
+and rotating the JWT secret ends every session at once. Details:
+[`deploy/SECURITY_REVIEW.md`](deploy/SECURITY_REVIEW.md) section 13.
 
 ![Auth & authorization flow](diagrams/architecture_auth.png)
 

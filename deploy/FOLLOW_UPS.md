@@ -90,12 +90,18 @@ Resource IDs: see git-ignored `.arn-env`.
       denial, and no object/presigned URLs. Fixtures are generated in tests;
       no real family media or deployed environment is used.
 
-- [ ] **Manual secret-rotation drill (proves the kill switch).** Rotate both
-      `life-planning/admin-credentials` and `life-planning/jwt-secret` once by
-      updating the secret value and restarting/redeploying the service, then
-      confirm login still works. Rotating the JWT secret instantly invalidates
-      all outstanding tokens — a useful "log everyone out" lever. Document the
-      runbook: *update secret → redeploy → done.*
+- [x] **JWT secret rotation, the "log everyone out" lever (DONE 2026-12-20).**
+      Done for real, not as a drill (`SECURITY_REVIEW.md` §13). Runbook:
+      1. `aws secretsmanager put-secret-value --secret-id life-planning/jwt-secret
+         --secret-string <new random value>` (a bare string, **no `previous` key**, or
+         old tokens still validate). Wait for the us-west-2 replica to show `InSync`.
+      2. `aws apprunner start-deployment` on east, wait for RUNNING, then on west (the
+         key is cached per process).
+      3. Prove it: a token from before must get 401 in both regions; a fresh login must work.
+      For a rotation *without* logging everyone out, store `{"secret": new, "previous": old}`
+      instead, then drop `previous` a day later.
+- [ ] **Admin-credential rotation.** `life-planning/admin-credentials` has not been
+      rotated. Rotating it needs `ADMIN_FORCE_SYNC=1` for one deploy (`main.py`).
 - [x] **Rollback via immutable digest (DONE 2026-10-31, supersedes `:stable`).**
       The old plan (a movable `:stable` tag) is **incompatible with the now-
       IMMUTABLE ECR repo** and with the digest-promote deploy model. Rollback is

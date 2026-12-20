@@ -64,14 +64,14 @@ documents, then `next_steps/archive/`.
 **Writing style the owner wants**: plain, direct, short sentences; no em-dash
 chains, no filler, no closing summary of the summary.
 
-## 2. Production right now (verified 2026-12-19 20:45 EST, after the second delete drill)
+## 2. Production right now (verified 2026-12-20 16:10 EST, after the JWT rotation)
 
 | | us-east-1 | us-west-2 |
 |---|---|---|
 | Role | primary (writer) | standby (read-only follower of east) |
 | Image | `20261219-214254`, `sha256:7f57db1fd2c3…` | same |
 | Replica path | `life_plan.db-reconciled-20261220-012940` | follows the same path |
-| Write fence | generation 2 | not used |
+| Write fence | generation 3 (after the 2026-12-20 restart) | not used |
 | Owner record | **E, version 16** (`writer-owner/owner.json`, west's DB bucket) | |
 | Health checks | 6/6 | 6/6 |
 
@@ -80,7 +80,8 @@ chains, no filler, no closing summary of the summary.
 - `.arn-env` (git-ignored) holds the ARNs and bucket names.
 - Email: SES in both regions, events on SNS topics `life-planning-email-events`
   in each region, retried ~59 min; endpoint accepts only those two topics.
-- Audit: CloudTrail trail `life-planning-audit`.
+- Audit: CloudTrail trail `life-planning-audit`. WAF logs: `aws-waf-logs-life-planning` in
+  each region, 90 days, credentials redacted. JWT secret rotated 2026-12-20.
 - Cost: $49.45 in November; about $1.40 a day in December. WAF is the largest item.
 - Remote has only `master`. Deleted branch tips: `~/lp_deleted_branches_20261216.txt`.
 
@@ -104,7 +105,8 @@ In priority order. Each needs the owner's go-ahead where marked.
    proven in section 16).
 2. **Backlog A9 and A10 are done and proven** (`TESTING.md` sections 15 and 16). U2 is
    done; see the security finding it led to (`SECURITY_REVIEW.md` section 13: WAF logs
-   stored login tokens; fixed). Optional follow-up: invalidate existing sessions (A11).
+   stored login tokens; fixed, and every session ended by rotating the JWT secret on
+   2026-12-20).
 3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1

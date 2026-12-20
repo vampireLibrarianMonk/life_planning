@@ -36,8 +36,8 @@ note over dns : site stays on west.\nThis was the 2026-12-17 split brain.
 
 == Fail-back (operator, the "all clear") ==
 op -> rec : freeze-west writes owner = N (nobody)
-west -> west : refuses writes (site read-only\nabout 10 min until release-east)
-op -> east : reconcile-to-east copies west's data\nto a NEW east prefix
+west -> west : refuses writes (site read-only\nabout 10 to 14 min until release-east)
+op -> east : reconcile-to-east copies west's data\nto a NEW east prefix, copies uploads west\nmade, and applies west's deletes to east
 op -> rec : release-east writes owner = E
 op -> east : release-east deploys east as writer
 east -> dns : /api/health = 200
@@ -49,7 +49,7 @@ legend bottom
   fence stops two containers in ONE region writing at once. A writer that cannot
   read the record keeps writing for a 20 s lease, then refuses.
   Every step here has passed in production with 0 confirmed writes lost
-  (S16, S21, S22 in deploy/failover/TESTING.md).
+  (S16, S21, S22, U13 to U16, U20 to U23 in deploy/failover/TESTING.md).
 end legend
 
 @enduml

@@ -97,6 +97,13 @@ Nothing here has been run yet — these are the gates we will walk together.
 - **Secure because:** blunts credential-stuffing/brute force on the internet-
   facing admin login and common exploit patterns, without blocking the Route 53
   health checker.
+- **Logging (added 2026-12-20):** both regions log to `aws-waf-logs-life-planning`
+  for 90 days, with `cookie`, `authorization` and `x-archive-token` **redacted before
+  writing**. A log must never hold a credential (`SECURITY_REVIEW.md` §13). Verify:
+  `aws wafv2 get-logging-configuration --resource-arn <acl-arn> --region <r>
+  --query 'LoggingConfiguration.RedactedFields'`, then send a request with a made-up
+  cookie and confirm the log shows `REDACTED`. Redaction can take about 10 minutes to
+  settle after a change.
 - **Verify:**
   ```bash
   aws wafv2 get-web-acl --scope REGIONAL --region us-east-1 \

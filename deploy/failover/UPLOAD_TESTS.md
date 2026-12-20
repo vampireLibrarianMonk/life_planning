@@ -1,6 +1,6 @@
 # Photo and video upload tests, both regions
 
-Status: **done 2026-12-19: U1, U3 to U17, all pass; U16 and U17 each found a defect (below). Not run: U2.** Results go in [`TESTING.md`](TESTING.md) as scenarios
+Status: **done 2026-12-19: U1, U3 to U17 pass (U16 and U17 each found a defect); phase 4 (U20 fails and confirms backlog A9; U21 passes). Not run: U2.** Results go in [`TESTING.md`](TESTING.md) as scenarios
 U1 and up. Run it with [`../drill/RUNBOOK.md`](../drill/RUNBOOK.md) for the
 failover steps.
 
@@ -130,3 +130,13 @@ Safari and DuckDuckGo retry (backlog A4) needs the device and stays manual.
 About $0.01 of S3 and data transfer per run. Phases 0 and 1 change no traffic.
 Phase 2 is one planned failover: read-only about 5 minutes, then about 10 on
 fail-back; tell the owner first.
+
+## Phase 4. Deletes across a failover (added 2026-12-19)
+
+Run once in a planned failover, with `upload_drill.py delete` and `where`. Done 2026-12-19
+(`TESTING.md` section 14).
+
+| # | Test | Pass means |
+|---|---|---|
+| U20 | Make A, B, C on east and delete C there. On west as primary delete A, make D and E, delete D. Fail back. Read each file in both buckets with `where`. | Deleted files hidden in both buckets; kept files live in both. **Result: fail.** A, made on east and deleted on west, stayed live in east's bucket (backlog A9). |
+| U21 | The writer's confirmed writes survive the same failover. | 0 lost. **Result: pass**, 185 of 185. |

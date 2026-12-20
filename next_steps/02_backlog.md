@@ -51,15 +51,41 @@ The back-filled files leave west on 2027-02-24, 67 days from their back-fill, no
 their original delete dates. **Interpretation used:** "one week later" means the
 permanent removal; a delete hides the file in west at once.
 
-### A9. A delete made while west is primary doesn't reach east (found 2026-12-19)
+### A9. A file east made and a user deletes on west stays in east's bucket (confirmed 2026-12-19)
 
-The app deletes from its own region's bucket. West's uploads bucket has no replication
-to east, and `reconcile-to-east` only copies new files. So a photo deleted during a west
-window is hidden in west but stays live in east's bucket after fail-back, even though
-the database row (which does come back) says it is deleted. Read from the code and the
-settings; not drilled. A fix needs either west to replicate delete markers to east
-(a second rule, with care for the files west creates) or `reconcile-to-east` to apply
-west's deletes to east. Not built; the window is a failover, which is rare.
+**Confirmed in a drill (`TESTING.md` section 14, test U20).** The app deletes from its
+own region's bucket. Replication runs east to west only, and `reconcile-to-east` copies
+files west created but never applies deletes. So:
+
+| Case | After fail-back |
+|---|---|
+| Made on east, deleted on east | hidden in both (the delete sync works) |
+| Made on west, deleted on west, before `reconcile-to-east` | never reaches east; fine |
+| **Made on east, deleted on west** | **live in east's bucket**, while the site and database say it is deleted |
+
+It lasts until the profile is deleted, because profile deletion also removes the files of
+soft-deleted media. It needs a failover and a delete in the same window, so it is rare.
+It is the opposite of the owner's rule that a delete is final everywhere.
+
+**Proposed fix, not built (the owner's call):** make `reconcile-to-east` apply west's
+deletes. After it copies the new uploads, list the delete markers in west's uploads
+bucket newer than `DB_PROMOTED_AT`, and delete the same keys in east. Applying a delete
+east already has is harmless, so it needn't tell west's own deletes from replicated
+ones. It would reuse the step that already lists west's new objects, add a dry-run
+line to the output, and get a test in the stub harness. The alternative, a second
+replication rule from west to east, risks two buckets replicating the same keys back and
+forth and needs more care.
+
+### A10. Four live files in east's uploads bucket that no row references (found 2026-12-19)
+
+From a restored copy of east's data: `avatar_1_3914af8a…png` (2026-10-27), `avatar_1_4089be05…JPEG`
+and `avatar_orig_1_00e91e05…JPEG` (both 2026-10-21), and a 68-byte drill photo
+(`…drill-photo-f6f2b7df.png`, 2026-12-15). About 0.5 MiB. The three avatars are
+**earlier profile pictures of Robert's profile**: the current ones are different files. The
+upload code deletes the old avatar when a new one is saved, so these should have gone;
+the cause isn't established and may predate the current code. Left alone, because profile
+1 is off limits. If the owner agrees they are unwanted, delete them with a listed
+dry run; the delete sync will hide the copies in west.
 
 ### A8. A video cut by a failover can't finish on the other region (found 2026-12-19)
 

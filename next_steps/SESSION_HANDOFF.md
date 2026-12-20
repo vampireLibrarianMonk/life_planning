@@ -94,11 +94,13 @@ In priority order. Each needs the owner's go-ahead where marked.
    **All done 2026-12-19** except U2 (west's WAF logging is off) and a real phone
    video (backlog A4). `deploy/drill/upload_drill.py` is built. Results are in
    `TESTING.md` sections 9 to 13. Findings: files deleted on east stayed in west (A7,
-   fixed), a video cut by a failover can't finish on the other region (A8, accepted),
-   and a delete made on west doesn't reach east (A9, open).
-2. **Backlog A9 (a delete made while west is primary doesn't reach east).** Found while
-   finishing A7, which is done (deletes are final in west one week behind east; section
-   13). Not drilled; decide with the owner whether to build the fix.
+   fixed; section 13), a video cut by a failover can't finish on the other region (A8, accepted),
+   and a file east made and a user deletes on west stays in east (A9, confirmed, open).
+2. **Backlog A9 (a file east made and a user deletes on west stays in east's bucket).**
+   Confirmed in a drill (section 14). The proposed fix makes `reconcile-to-east` apply
+   west's deletes; ask the owner, then build it with a stub-harness test and re-run the
+   delete drill. Also A10: four unreferenced files in east's bucket, three of them
+   Robert's old avatars; ask before deleting.
 3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
    section 2, option 1). S17 itself is closed as not testable; this is the
    nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1

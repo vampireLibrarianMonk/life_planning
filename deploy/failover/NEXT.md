@@ -103,8 +103,10 @@ A1 and [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md).
 - **West's uploads bucket keeps files deleted on east** (22 of Robert's 37 deleted
   media files, and all 16 of the drill's). Backlog A7. The owner decided deletes are
   final everywhere, one week behind east; `deploy/west_delete_sync.py` did it on
-  2026-12-19 (`TESTING.md` section 13). One related gap remains: a delete made while
-  west is primary doesn't reach east (backlog A9).
+  2026-12-19 (`TESTING.md` section 13). One related gap remains and is confirmed in a drill
+  (section 14): a file east made and a user deletes while west is primary stays live in
+  east's bucket (backlog A9; the proposed fix makes `reconcile-to-east` apply west's
+  deletes).
 - **A video cut by a failover can't finish on the other region** (finalize returns
   409; a retry works). Backlog A8. Accepted for now.
 

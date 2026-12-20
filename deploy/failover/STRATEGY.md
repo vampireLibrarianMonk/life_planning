@@ -28,9 +28,9 @@ Last updated: 2026-12-19.
 - **Fail-back** is an operator step with an explicit all-clear. The site is
   read-only for about 9 to 14 minutes while west's data is copied back (13.5
   minutes in the 2026-12-19 run, which copied 7 uploads).
-- **Data:** in the four production drills run on the current tools, none of the
-  1,642 writes the site confirmed was lost (`TESTING.md` S1 to S5, S16, S21/S22,
-  U13 to U16).
+- **Data:** in the five production drills run on the current tools, none of the
+  1,827 writes the site confirmed was lost (`TESTING.md` S1 to S5, S16, S21/S22,
+  U13 to U16, U20/U21).
   The one drill that did lose writes (12, on 2026-12-17) is the reason the owner
   record exists. A real region failure could still lose the last few seconds
   (replication lag median 5.5 s).
@@ -212,7 +212,8 @@ the test data is locked until 2026-12-25; and App Runner is closed to new custom
 (no effect on this existing account today).
 
 Two gaps found by the upload drill (`TESTING.md` sections 12 and 13) are still open.
-A delete made while west is primary doesn't reach east's uploads bucket (backlog A9).
+A file east made and a user deletes while west is primary stays live in east's uploads
+bucket after fail-back (backlog A9, confirmed in a drill).
 A video upload cut by a failover can't finish on the other region; it fails with a
 clear 409 and a retry works (A8). Fixed the same day: west's WAF now matches east's
 (A1), an abandoned video upload no longer blocks its own retry (A5), and a file

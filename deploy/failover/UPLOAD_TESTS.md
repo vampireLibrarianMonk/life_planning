@@ -122,8 +122,9 @@ uses the same login, state file and throwaway profile, and refuses profile 1:
 - `verify` downloads every recorded item and compares SHA-256.
 - Prints one line per step with the HTTP status and which region answered.
 
-Not covered by any of this: a real phone on a real mobile network. The owner's
-Safari and DuckDuckGo retry (backlog A4) needs the device and stays manual.
+A real phone: **done 2026-12-20** (U24, `TESTING.md` section 19). The owner's 56 MB
+video uploaded from an iPhone in Safari and DuckDuckGo on Wi-Fi, and in Safari on 5G,
+in about 20 seconds each.
 
 ## Cost and risk
 

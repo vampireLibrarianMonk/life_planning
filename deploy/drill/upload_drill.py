@@ -13,7 +13,10 @@ that `setup` creates. It refuses to run against profile 1.
                             rest and finalize (a browser caught in the middle of a failover:
                             the remaining parts still go to the same S3 bucket, but finalize
                             goes through the site, which may now be the other region)
-  verify                download every recorded item and compare SHA-256
+  verify                download every recorded item (not deleted) and compare SHA-256
+  delete ID             delete one recorded item through the app, as a user would
+  where                 for every recorded item, show its file in BOTH uploads buckets:
+                        live, hidden by a delete marker, or absent (needs boto3, .arn-env)
   parts                 list incomplete multipart uploads in the uploads bucket(s)
   teardown              archive and delete the throwaway profile (also deletes the saved session)
 
@@ -158,12 +161,20 @@ def cmd_make(a, st, sp):
 # ---- uploads ------------------------------------------------------------
 
 
-def _record(st, sp, name, path, media_id, region, kind):
+def key_from_url(url: str) -> str:
+    """The storage key inside a file URL: a presigned S3 URL, or the local /api/uploads/ path."""
+    path = urllib.parse.urlparse(url).path.lstrip("/")
+    if path.startswith("api/uploads/"):
+        path = path[len("api/uploads/"):]
+    return urllib.parse.unquote(path)
+
+
+def _record(st, sp, name, path, media_id, region, kind, url=None):
     if any(u["id"] == media_id for u in st.get("uploads", [])):
         return  # a re-upload of the same file is answered with the same id
     st.setdefault("uploads", []).append(
         {"name": name, "id": media_id, "sha256": sha256_file(path), "bytes": path.stat().st_size,
-         "region": region, "kind": kind, "at": drill.now()}
+         "region": region, "kind": kind, "at": drill.now(), "key": key_from_url(url) if url else None}
     )
     drill.save_state(sp, st)
 
@@ -183,7 +194,7 @@ def cmd_photo(a, st, sp):
     if code in (200, 201):
         item = json.loads(body)[0]
         detail = f"id={item['id']} reused={item.get('reused')}"
-        _record(st, sp, path.name, path, item["id"], c.where()[0], "photo")
+        _record(st, sp, path.name, path, item["id"], c.where()[0], "photo", item.get("url"))
     else:
         detail = body[:120].decode("utf-8", "replace").replace("\n", " ")
     step(c, f"photo {path.name} ({path.stat().st_size // 1024} KB)", code, detail)
@@ -274,7 +285,7 @@ def cmd_video(a, st, sp):
     item = json.loads(body) if code == 200 else {}
     step(c, f"video {path.name} finalize", code, item.get("status") or body[:120].decode("utf-8", "replace"))
     if code == 200:
-        _record(st, sp, path.name, path, init["media_id"], c.where()[0], "video")
+        _record(st, sp, path.name, path, init["media_id"], c.where()[0], "video", item.get("url"))
     sys.exit(0 if code == 200 else 1)
 
 
@@ -288,6 +299,11 @@ def cmd_verify(a, st, sp):
     items = {i["id"]: i for i in json.loads(body)} if code == 200 else {}
     bad = 0
     for u in st.get("uploads", []):
+        if u.get("deleted_on"):
+            if u["id"] in items:
+                print(f"STILL LISTED  id={u['id']} {u['name']} (deleted on {u['deleted_on']})")
+                bad += 1
+            continue
         it = items.get(u["id"])
         if not it:
             print(f"MISSING  id={u['id']} {u['name']} (uploaded on {u['region']})")
@@ -307,8 +323,56 @@ def cmd_verify(a, st, sp):
             ok, why = False, f" {e}"
         print(f"{'ok      ' if ok else 'BROKEN  '}id={u['id']} {u['name']:<12} from {u['region']}{why}")
         bad += 0 if ok else 1
-    print(f"{len(st.get('uploads', []))} recorded, {len(items)} in gallery, {bad} bad")
+    live = [u for u in st.get("uploads", []) if not u.get("deleted_on")]
+    print(f"{len(live)} expected, {len(items)} in gallery, {bad} bad")
     sys.exit(1 if bad else 0)
+
+
+def cmd_delete(a, st, sp):
+    pid = profile_id(st)
+    c = connect(a.west_direct)
+    mid = int(a.arg)
+    rec = next((u for u in st.get("uploads", []) if u["id"] == mid), None)
+    if rec is None:
+        sys.exit(f"id {mid} is not one of this drill's recorded uploads; refusing")
+    code, body, _ = c.call("DELETE", f"/api/profiles/{pid}/gallery/{mid}")
+    step(c, f"delete id={mid} {rec['name']}", code)
+    if code == 204:
+        rec["deleted_on"] = c.where()[0]
+        rec["deleted_at"] = drill.now()
+        drill.save_state(sp, st)
+    sys.exit(0 if code == 204 else 1)
+
+
+def bucket_state(s3, bucket: str, key: str) -> str:
+    """What a bucket shows for one key: live, hidden (a delete marker is newest), or absent.
+
+    Uses S3's own IsLatest flag rather than comparing timestamps, which tie within a second.
+    """
+    r = s3.list_object_versions(Bucket=bucket, Prefix=key)
+    versions = [v for v in r.get("Versions", []) if v["Key"] == key]
+    markers = [m for m in r.get("DeleteMarkers", []) if m["Key"] == key]
+    if not versions and not markers:
+        return "absent"
+    if any(m.get("IsLatest") for m in markers):
+        return f"hidden ({len(versions)} old version kept)"
+    return "LIVE"
+
+
+def cmd_where(a, st, sp):
+    import boto3
+
+    east, west = os.environ.get("UPLOADS_BUCKET"), os.environ.get("UPLOADS_BUCKET_WEST")
+    if not east or not west:
+        sys.exit("UPLOADS_BUCKET and UPLOADS_BUCKET_WEST are not set (source .arn-env)")
+    s3e, s3w = boto3.client("s3", region_name="us-east-1"), boto3.client("s3", region_name="us-west-2")
+    print(f"{'id':>4} {'name':<12} {'made on':<10} {'deleted':<10} {'east bucket':<26} west bucket")
+    for u in st.get("uploads", []):
+        if not u.get("key"):
+            print(f"{u['id']:>4} {u['name']:<12} (no storage key recorded)")
+            continue
+        print(f"{u['id']:>4} {u['name']:<12} {u['region']:<10} {u.get('deleted_on') or '-':<10} "
+              f"{bucket_state(s3e, east, u['key']):<26} {bucket_state(s3w, west, u['key'])}")
 
 
 def cmd_parts(a, st, sp):
@@ -330,7 +394,7 @@ def cmd_parts(a, st, sp):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["setup", "make", "photo", "video", "verify", "parts", "teardown"])
+    ap.add_argument("cmd", choices=["setup", "make", "photo", "video", "verify", "delete", "where", "parts", "teardown"])
     ap.add_argument("arg", nargs="?", help="DIR for make, FILE for photo and video")
     ap.add_argument("--state", default=str(Path.home() / "lp_upload_state.json"))
     ap.add_argument("--abandon-after", type=int, default=None)
@@ -343,8 +407,9 @@ def main():
     st = drill.load_state(sp)
     drill.connect = lambda: connect(a.west_direct)  # setup and teardown reuse drill.py's flow
     cmds = {"setup": drill.cmd_setup, "make": cmd_make, "photo": cmd_photo, "video": cmd_video,
-            "verify": cmd_verify, "parts": cmd_parts, "teardown": drill.cmd_teardown}
-    if a.cmd in ("make", "photo", "video") and not a.arg:
+            "verify": cmd_verify, "delete": cmd_delete, "where": cmd_where, "parts": cmd_parts,
+            "teardown": drill.cmd_teardown}
+    if a.cmd in ("make", "photo", "video", "delete") and not a.arg:
         sys.exit(f"{a.cmd} needs an argument")
     try:
         cmds[a.cmd](a, st, sp)

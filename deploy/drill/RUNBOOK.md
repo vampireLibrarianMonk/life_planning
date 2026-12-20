@@ -26,6 +26,9 @@ redeploys take 3 to 10 minutes each.
 python3 deploy/drill/drill.py setup           # throwaway profile; prints its id
 python3 deploy/drill/drill.py media           # one photo, uploaded on east
 # Upload drill (deploy/drill/upload_drill.py, plan: failover/UPLOAD_TESTS.md): make files,
+# `delete ID` deletes one drill file as a user would; `where` shows each file in BOTH buckets
+# (live, hidden, absent), the check for backlog A9. Run it before and after fail-back.
+#
 # upload photos and videos on east, and optionally hold a video mid-upload:
 #   upload_drill.py video FILE --pause-after 2   (then `touch ~/lp_upload_continue` after promote-west)
 python3 deploy/drill/drill.py writer --interval 2 &   # keep running until step 5; note its pid
@@ -98,7 +101,8 @@ python3 deploy/drill/drill.py teardown
 Then check **both** uploads buckets: east's should hold none of the drill's files, and
 since 2026-12-19 west hides them too (delete markers replicate east to west, with the old
 versions kept 67 days). A file deleted while west was primary stays live in east's bucket
-(backlog A9); list and record it. Abort any leftover multipart session
+(backlog A9, confirmed in the 2026-12-19 delete drill); run `upload_drill.py where` and
+record it. Abort any leftover multipart session
 (`upload_drill.py parts` lists them).
 
 Then check Robert's data in a restored copy of east's replica (in a `mktemp -d`,

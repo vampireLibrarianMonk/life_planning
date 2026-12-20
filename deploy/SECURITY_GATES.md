@@ -97,6 +97,10 @@ Nothing here has been run yet — these are the gates we will walk together.
 - **Secure because:** blunts credential-stuffing/brute force on the internet-
   facing admin login and common exploit patterns, without blocking the Route 53
   health checker.
+- **Body rules (2026-12-20):** rule `BodyRulesOutsideUploads` blocks XSS and RFI body
+  matches except on `/gallery/`, `/attachments/`, `/avatar`, `/api/profiles/restore` and
+  `/api/email/events`. Verify: a `<script>` body to `/api/auth/login` gets 403, and a photo
+  upload with the same bytes gets 201.
 - **Logging (added 2026-12-20):** both regions log to `aws-waf-logs-life-planning`
   for 90 days, with `cookie`, `authorization` and `x-archive-token` **redacted before
   writing**. A log must never hold a credential (`SECURITY_REVIEW.md` §13). Verify:

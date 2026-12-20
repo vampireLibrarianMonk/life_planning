@@ -132,6 +132,7 @@ traffic levels.
 | Default credentials | Eliminate `admin/changeme` before public DNS; refuse to serve if the admin password still equals the seed |
 | JWT | Secret in Secrets Manager; **HS256, ≥256-bit, 30-day TTL** (lengthened from 2 h in `01f6e9d`). Rotation takes effect on restart, since the key is cached per process; rotating with no `previous` key logs everyone out (done 2026-12-20). RS256 judged unnecessary for a single-process monolith |
 | Secrets | AWS Secrets Manager with a **`us-west-2` replica** so the standby boots without cross-region calls |
+| Body inspection | XSS and RFI body rules **block** on every path except the upload routes, profile restore and the signed email endpoint; the size rule counts only (`SECURITY_REVIEW.md` §14) |
 | Logging | **Never record a credential.** Both WAFs log for 90 days with `cookie`, `authorization` and `x-archive-token` redacted before writing (`SECURITY_REVIEW.md` §13) |
 | Edge / login abuse | AWS WAF (regional) on each App Runner service: rate-based rule on the login path + `CommonRuleSet` + `KnownBadInputs` + `IpReputationList`. **`/health` is allow-listed above the rules** so failover health checks are never blocked |
 | Transport | App Runner managed TLS (ACM); app-level **HSTS + CSP + security headers**; Secure/HttpOnly/SameSite cookies |

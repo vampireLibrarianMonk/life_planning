@@ -102,13 +102,18 @@ With the owner's go-ahead the JWT secret was rotated with no `previous` key and 
 restarted. A token from before gets 401 in both regions; a fresh login works in both. Everyone
 logs in again once. `SECURITY_REVIEW.md` §13; runbook in `deploy/FOLLOW_UPS.md`.
 
-### A2. Scope the WAF body-rule exception to the upload routes
+### A2. Scope the WAF body-rule exception to the upload routes: DONE 2026-12-20
 
-Today the four body rules are in COUNT for **every** path, which weakens WAF
-coverage of the whole app. Design and test, in both regions, a scope-down so the
-rules stay BLOCK everywhere except the exact upload endpoints. Reconcile
-`deploy/SECURITY_REVIEW.md` (line 408 still calls this pending). Don't restore
-global BLOCK; it broke uploads.
+New rule `BodyRulesOutsideUploads` in both regions: XSS and RFI body matches are blocked on every
+path except the upload routes, profile restore and the signed email endpoint. The size rule stays
+COUNT (the app caps bodies itself, and long notes are legitimate). Proven in production
+(`SECURITY_REVIEW.md` §14, `TESTING.md` section 20), except that the RFI rule has not been shown
+firing. Rollback scripts in `~/lp_waf_a2_20261220/`.
+
+### A12. Consider AWS's SQL-injection rule set (optional)
+
+No SQLi rule set is attached in either region; the app's queries are parameterised. Adding
+`AWSManagedRulesSQLiRuleSet` (200 units) would be a second layer, scoped the same way as A2.
 
 ### A5. A stuck video upload can't be retried: DONE 2026-12-19
 

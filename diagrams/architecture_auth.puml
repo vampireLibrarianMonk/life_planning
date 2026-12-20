@@ -12,6 +12,7 @@ participant "Secrets Manager\n(JWT secret)" as sec
 
 == Login ==
 b -> waf : POST /api/auth/login
+waf -> waf : managed rules; XSS/RFI in a body\nis blocked (403) except on upload routes
 waf -> waf : log the request with cookie,\nauthorization and x-archive-token\nREDACTED (90-day retention)
 waf -> api : POST /api/auth/login  (username, password)
 api -> api : throttle by IP+username\n(10 / 5 min → 429)

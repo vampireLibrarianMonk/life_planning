@@ -1,6 +1,6 @@
 # Photo and video upload tests, both regions
 
-Status: **done 2026-12-19: U1, U3 to U17 pass (U16 and U17 each found a defect); phase 4 (U20 fails and confirms backlog A9, U21 passes; U22 and U23 repeat it with the fix and pass). Not run: U2.** Results go in [`TESTING.md`](TESTING.md) as scenarios
+Status: **done 2026-12-19: U1, U3 to U17 pass (U16 and U17 each found a defect); phase 4 (U20 fails and confirms backlog A9, U21 passes; U22 and U23 repeat it with the fix and pass). U2 done 2026-12-20 (`TESTING.md` section 17).** Results go in [`TESTING.md`](TESTING.md) as scenarios
 U1 and up. Run it with [`../drill/RUNBOOK.md`](../drill/RUNBOOK.md) for the
 failover steps.
 
@@ -57,7 +57,7 @@ traffic is not touched.
 | # | Test | Pass means |
 |---|---|---|
 | U1 | **WAF parity.** POST each of `p-tiny`, `p-2m`, `p-text` unauthenticated to both regions. | East answers 401 for all. West, a standby, answers 503 (the standby refusal, after the WAF); **any 403 is a WAF block and a failure.** **Done 2026-12-19: failed before west's WAF was fixed, passes after (`TESTING.md` section 9).** |
-| U2 | WAF logs: for any 403, read the matching `aws-waf-logs-life-planning` entry and name the rule. | The rule that blocked is named, so the fix targets it. West logging may be off; east's is on. |
+| U2 | **Done 2026-12-20, passes.** WAF logs: for any 403, read the matching `aws-waf-logs-life-planning` entry and name the rule. | The rule that blocked is named, so the fix targets it. Both regions now log, with credential headers redacted. |
 | U3 | S3 reach from the browser's side: `OPTIONS` and `PUT` of a 1-byte part to a presigned URL from each region, with the site's `Origin`. | CORS allows it and S3 returns an `ETag` header. |
 | U4 | Standby refusal. Authenticated `p-2m` to west while it is a standby. | HTTP 503 with the standby message, **not** 403 and not 500. |
 

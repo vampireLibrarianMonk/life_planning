@@ -18,8 +18,11 @@ can verify._
 > - **DB buckets have S3 Object Lock (GOVERNANCE/7d) and the instance role has
 >   NO `s3:DeleteObject` on them** (TODO-4). §4's "SSE-KMS/versioned" bucket
 >   description predates this.
-> - **JWT lib is PyJWT** (not python-jose, TODO-7); **2-hour TTL** with a
->   `token_version` revocation claim (TODO-5).
+> - **JWT lib is PyJWT** (not python-jose, TODO-7) with a `token_version`
+>   revocation claim (TODO-5). **The TTL is 30 days** (`ACCESS_TOKEN_EXPIRE_MINUTES =
+>   43200`), not the 2 hours this note used to say; it was lengthened because short
+>   sessions expired mid-upload. A stored session token is therefore usable for up to a
+>   month, which is why logs must never keep one (§13).
 > - **ECR is IMMUTABLE + digest-promote deploy** (TODO-8/14), not `:latest`
 >   auto-deploy.
 > - **WAF body-rule status is a live infrastructure concern, not settled
@@ -640,3 +643,56 @@ picker after the CI workflow runs once.)
 Off-repo backups retained for revert: `~/lp_db_backup_*` (pre-recreation DB),
 `~/lp_role_policy_backup_*` (instance role), `~/lp_kms_policy_*_backup_*` (MRK
 key policies east+west).
+
+---
+
+## 13. WAF logs stored session tokens (found and fixed 2026-12-20)
+
+**Finding.** East's WAF log (`aws-waf-logs-life-planning`, us-east-1, created 2026-11-22)
+recorded every request's `Cookie` header, which carries the login token `lp_auth`. Counted
+without printing a value: 9,273 logged requests held a cookie; they contained **136 distinct
+session tokens** (105 for user 1, the admin account; 22 for user 2; 1 for the drill account
+that was deleted on 2026-12-19); **128 had not reached their own expiry**, the latest on
+2027-01-19. Anyone able to read that log group could have replayed one as that user without
+a password. Reading it needs AWS access to this account, which is the only reason the
+exposure was limited. No share-link or setup-link token appeared in any logged URL or query
+string, and no `Authorization` header was logged; the cookie was the only credential.
+
+**Principle adopted: never record a credential. Redact at the source, before anything is
+written; don't rely on who can read the log.** Access changes, and logs get exported.
+
+**Fix, applied in both regions (owner-approved):**
+
+| | us-east-1 | us-west-2 |
+|---|---|---|
+| WAF logging | on (unchanged destination) | **newly on** |
+| Redacted headers | `cookie`, `authorization`, `x-archive-token` | same |
+| Log group retention | 90 days (was: never expire) | 90 days |
+| Delivery permission | existing `waf-logging-life-planning` | new, limited to this one log group and this account |
+
+`x-archive-token` is included because one was logged: it authorises deleting a profile.
+
+**The tokens already stored.** Redaction doesn't touch events already written, so east's log
+group was **deleted and recreated** with the same name, tag, retention and redaction, at
+13:26 UTC. That removed every stored token. Before deleting it, a counts-only summary was
+saved (`~/lp_waf_log_summary_20261220.json`): 776,295 requests from 2026-11-22 to
+2026-12-20, by day and action; blocks by rule were `BlockDefaultAppRunnerHost` 1,870,
+`AWSKnownBadInputs` 830, `AWSIpReputation` 804, `AWSCommonRules` 92.
+
+**Verified.** Requests carrying a made-up token in all three headers (a "canary") were sent to
+each region, including one the WAF blocks. Every logged copy shows `REDACTED` for all three, and
+the canary appears nowhere in either log group. A genuine admin login also left no token: after
+the fix the two log groups held 164 and 219 events, none with an unredacted credential header and
+no token-shaped text (`eyJ`) anywhere.
+
+**One thing to know about the change itself.** In east, redaction did not take effect at once.
+For about 10 minutes after the setting changed (13:08 to 13:18 UTC), probes were a mix of
+redacted and stored, falling from 7 of 10 stored to 0 of 10. Those stored canaries were made-up
+values, and the log group holding them was deleted at 13:26. Real session cookies sent in that
+window would also have been stored, and were removed by the same delete. The lesson: when
+turning on redaction, wait for it to settle and check with a canary before relying on it.
+
+**Not done: invalidating existing sessions.** The stored tokens are deleted, but anything that
+read the log before then could still hold one. Invalidating every session (rotating the JWT
+signing secret, or bumping each user's `token_version`) would close that, at the cost of logging
+everyone out once. Offered to the owner as an optional extra; not done. Recorded in the backlog.

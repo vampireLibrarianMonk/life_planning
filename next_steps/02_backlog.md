@@ -96,6 +96,16 @@ session in east's bucket stays until S3 drops it after 7 days. Accepted for now.
 fix would be for the app to remember which bucket made the session, or for the
 browser to say "upload failed, try again" instead of showing the raw 409.
 
+### A11. Invalidate existing sessions (optional, owner's call)
+
+East's WAF log stored 136 session tokens until 2026-12-20, when the log group was deleted and
+recreated and both regions began redacting credentials (`SECURITY_REVIEW.md` section 13). Logins
+last 30 days, so a copy taken from that log before the delete could still work until about
+2027-01-19. Rotating the JWT signing secret, or bumping every user's `token_version`, would end
+them all, and would log everyone out once. The app accepts a previous signing secret during a
+rotation (`auth.decode_token`), so a rotation must also drop the old secret to have this effect.
+Not done; offered as optional.
+
 ### A2. Scope the WAF body-rule exception to the upload routes
 
 Today the four body rules are in COUNT for **every** path, which weakens WAF

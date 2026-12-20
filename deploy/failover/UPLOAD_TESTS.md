@@ -138,5 +138,5 @@ Run once in a planned failover, with `upload_drill.py delete` and `where`. Done 
 
 | # | Test | Pass means |
 |---|---|---|
-| U20 | Make A, B, C on east and delete C there. On west as primary delete A, make D and E, delete D. Fail back. Read each file in both buckets with `where`. | Deleted files hidden in both buckets; kept files live in both. **Result: fail.** A, made on east and deleted on west, stayed live in east's bucket (backlog A9). |
+| U20 | Make A, B, C on east and delete C there. On west as primary delete A, make D and E, delete D. Fail back. Read each file in both buckets with `where`. | Deleted files hidden in both buckets; kept files live in both. **Result: fail.** A, made on east and deleted on west, stayed live in east's bucket (backlog A9). Fixed in code (`TESTING.md` section 15); repeat this test to prove it. |
 | U21 | The writer's confirmed writes survive the same failover. | 0 lost. **Result: pass**, 185 of 185. |

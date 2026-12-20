@@ -363,6 +363,14 @@ print(" ".join(bad))
       done < <(aws s3api list-objects-v2 --region us-west-2 --bucket "$west_up" \
         --query "Contents[?LastModified>='$since'].[Key,LastModified]" --output text)
       echo "Copied $n upload(s) created on west since $since."
+      # The matching step for deletes (backlog A9): a file east made that a user deleted
+      # while west was primary is hidden in west but still live in east. Delete it in east
+      # too, so a delete is final everywhere. It adds delete markers (recoverable), refuses
+      # more than 25 keys, and a failure here must not stop a fail-back, so it only warns.
+      if ! python3 "$(dirname "$0")/west_deletes_to_east.py" --since "$since" --apply; then
+        echo "WARNING: could not apply west's deletes to east. After the fail-back, run:" >&2
+        echo "  python3 deploy/west_deletes_to_east.py --since '$since'   (dry run), then add --apply" >&2
+      fi
     fi
     set_east_env HEALTH_FORCE_FAIL=1 DB_ROLE=standby LITESTREAM_REPLICA_REGION=us-east-1 \
       LITESTREAM_REPLICA_PATH="$dest"

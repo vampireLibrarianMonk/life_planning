@@ -101,8 +101,8 @@ python3 deploy/drill/drill.py teardown
 Then check **both** uploads buckets: east's should hold none of the drill's files, and
 since 2026-12-19 west hides them too (delete markers replicate east to west, with the old
 versions kept 67 days). A file deleted while west was primary stays live in east's bucket
-(backlog A9, confirmed in the 2026-12-19 delete drill); run `upload_drill.py where` and
-record it. Abort any leftover multipart session
+(backlog A9, confirmed in the 2026-12-19 delete drill). `reconcile-to-east` now applies
+west's deletes to east; run `upload_drill.py where` and record whether it worked. Abort any leftover multipart session
 (`upload_drill.py parts` lists them).
 
 Then check Robert's data in a restored copy of east's replica (in a `mktemp -d`,

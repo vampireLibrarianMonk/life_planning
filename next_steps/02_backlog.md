@@ -67,25 +67,24 @@ It lasts until the profile is deleted, because profile deletion also removes the
 soft-deleted media. It needs a failover and a delete in the same window, so it is rare.
 It is the opposite of the owner's rule that a delete is final everywhere.
 
-**Proposed fix, not built (the owner's call):** make `reconcile-to-east` apply west's
-deletes. After it copies the new uploads, list the delete markers in west's uploads
-bucket newer than `DB_PROMOTED_AT`, and delete the same keys in east. Applying a delete
-east already has is harmless, so it needn't tell west's own deletes from replicated
-ones. It would reuse the step that already lists west's new objects, add a dry-run
-line to the output, and get a test in the stub harness. The alternative, a second
-replication rule from west to east, risks two buckets replicating the same keys back and
-forth and needs more care.
+**Fix built 2026-12-19 (PR pending): `deploy/west_deletes_to_east.py`, called from
+`reconcile-to-east`.** For every key whose newest version in west is a delete marker made since
+promotion, if east still has it live, add a delete marker in east. It never touches a key east
+doesn't have or has hidden; it removes no version (recoverable for 60 days); it refuses more
+than 25 keys; it reads back the result; a failure only warns, so it can't stop a fail-back.
+14 tests, mutation-checked twelve ways, and run against the real buckets on a throwaway key
+(`TESTING.md` section 15). **Still to do: one more failover drill** with `upload_drill.py where`
+to see A hidden in both buckets after a real fail-back. The step runs from the repo, so it needs
+no deploy; it takes effect once merged.
 
-### A10. Four live files in east's uploads bucket that no row references (found 2026-12-19)
+### A10. Four live files in east's uploads bucket that no row references: DONE 2026-12-19
 
-From a restored copy of east's data: `avatar_1_3914af8a…png` (2026-10-27), `avatar_1_4089be05…JPEG`
-and `avatar_orig_1_00e91e05…JPEG` (both 2026-10-21), and a 68-byte drill photo
-(`…drill-photo-f6f2b7df.png`, 2026-12-15). About 0.5 MiB. The three avatars are
-**earlier profile pictures of Robert's profile**: the current ones are different files. The
-upload code deletes the old avatar when a new one is saved, so these should have gone;
-the cause isn't established and may predate the current code. Left alone, because profile
-1 is off limits. If the owner agrees they are unwanted, delete them with a listed
-dry run; the delete sync will hide the copies in west.
+Three earlier profile pictures of Robert's profile (October 21 and 27) and a 68-byte drill
+photo (December 15), about 0.5 MiB. With the owner's go-ahead I deleted exactly those four
+keys after re-checking from a restored copy that nothing references them and that neither
+current avatar is among them. Delete markers, so every version is kept; the sync hid them in
+west. East's live files went from 10 to 6. Why they remained is still unexplained: the avatar
+code deletes the old picture on replacement, so the cause may predate the current code.
 
 ### A8. A video cut by a failover can't finish on the other region (found 2026-12-19)
 

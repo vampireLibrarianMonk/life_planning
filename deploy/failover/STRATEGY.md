@@ -212,8 +212,9 @@ the test data is locked until 2026-12-25; and App Runner is closed to new custom
 (no effect on this existing account today).
 
 Two gaps found by the upload drill (`TESTING.md` sections 12 and 13) are still open.
-A file east made and a user deletes while west is primary stays live in east's uploads
-bucket after fail-back (backlog A9, confirmed in a drill).
+A file east made and a user deletes while west is primary stayed live in east's uploads
+bucket after fail-back (backlog A9, confirmed in a drill). It is fixed in code, with
+`reconcile-to-east` now applying west's deletes to east, and awaits one more drill.
 A video upload cut by a failover can't finish on the other region; it fails with a
 clear 409 and a retry works (A8). Fixed the same day: west's WAF now matches east's
 (A1), an abandoned video upload no longer blocks its own retry (A5), and a file
@@ -247,3 +248,4 @@ removes its own (A7).
 | 2026-12-19 | Leave the test data until Object Lock expires; don't bypass it | Bypassing weakens the protection on the real replica to save under 2 cents |
 | 2026-12-19 | `release-east` can undo an aborted failover with the record on, only with `RELEASE_WITH_WEST_PRIMARY=1` | Docs review: the runbook's escape hatch had stopped working |
 | 2026-12-19 | A delete is final in both regions: replicate delete markers east to west, and west removes old versions 7 days after east (67 days against east's 60). Container images are left to ECR | The upload drill showed west keeping every file deleted on east, including 22 of Robert's deleted media. The owner chose "final everywhere, one week behind east". `deploy/west_delete_sync.py` |
+| 2026-12-19 | `reconcile-to-east` also applies west's deletes to east (delete markers only, at most 25 keys, a failure only warns) | The delete drill showed a file east made and a user deleted on west stayed live in east. `deploy/west_deletes_to_east.py` |

@@ -63,6 +63,7 @@ fail-back (`drill.py verify`).
 
 | U22 | The delete drill repeated with the A9 fix in `reconcile-to-east` (cases A to E) | **PASS (prod)** | 12-19 | After `reconcile-to-east`, and again after fail-back, **A was hidden in both buckets** (it had been live in east in U20). B and E stayed live, C and D were as before. The step found exactly one key and printed it. Section 16. |
 | U23 | The same drill's writes | **PASS (prod)** | 12-19 | 524 attempts, 186 confirmed, **186 present, 0 lost**; 337 refused with 503 while read-only; one connection error (below). |
+| U24 | The owner's real phone video (`IMG_2513.mov`, 56 MB, the file that failed in November) from an iPhone: Safari on Wi-Fi, DuckDuckGo on Wi-Fi, Safari on 5G | **PASS (prod)** | 12-20 | All three uploaded in about 20 s (7 parts each), played on the phone, and matched in size in the database, S3 and a download. Section 19. |
 
 | U2 | West's WAF logs requests, so a block on west can be named | **PASS (prod)** | 12-20 | West logging turned on; a blocked request was logged with its rule (`AWSCommonRules`). Credential headers are redacted in both regions. Section 17. |
 
@@ -111,10 +112,10 @@ See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't don
 1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
    `scripts/cleanup_test_data.sh --delete`.
 2. **Photo and video uploads on both regions**: the series in
-   [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) is done except U2 (west's WAF logging is
-   off) and a real phone video (backlog A4). Two defects it found are open: files
-   deleted on east stay in west's bucket (fixed, section 13), and a video cut by a
-   failover can't finish. A delete made on west of a file that east made didn't reach east (section 14,
+   [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) is **done**, including U2 (section 17) and the
+   owner's real phone video (U24, section 19). One defect it found is accepted, not
+   fixed: a video cut by a failover can't finish on the other region (backlog A8).
+   Files deleted on east staying in west was fixed (section 13). A delete made on west of a file that east made didn't reach east (section 14,
    backlog A9): fixed, and proven in a second failover drill (section 16).
 3. S17, a true region loss: **closed as not testable** (see the table above).
 
@@ -348,7 +349,7 @@ throwaway read-only account.
 
 **Not run:** U2 (west WAF logging is off, so a WAF block there can't be named;
 east's is on), U13 to U16 (inside a planned failover). The 20 MiB and 40 MiB
-videos used the multipart path; the real phone video is still backlog A4.
+videos used the multipart path; the real phone video was done on 2026-12-20 (U24, section 19).
 
 ## 11. The leftover account removed (2026-12-19, 16:40 to 17:30 EST)
 
@@ -653,3 +654,37 @@ east restarted (16:46 to 16:54), then west (16:54 to 17:02), same image in both.
 
 The write fence moved east from generation 2 to 3, as a restart should. Details:
 `SECURITY_REVIEW.md` section 13.
+
+## 19. U24: the owner's real phone video (2026-12-20, 22:46 to 22:57 UTC)
+
+The test that had been open since November, when this video failed with "Upload transfer failed due to
+a network error" in both Safari and DuckDuckGo. The owner uploaded `IMG_2513.mov` (56,397,772 bytes,
+QuickTime) from an iPhone to a throwaway profile (id 2), logged in as admin after the JWT rotation. I
+watched the server side with a read-only script that printed only paths, status codes and part counts.
+East was primary throughout.
+
+| Test | Network | Browser | Upload (initiate to finalize) | Parts | Result |
+|---|---|---|---|---|---|
+| 1 | Wi-Fi | Safari | 22:46:44 to 22:47:04, **20 s** | 7 | uploaded, played on the phone |
+| 2 | Wi-Fi | DuckDuckGo | 22:51:06 to 22:51:27, **21 s** | 7 | uploaded, played |
+| 3 | 5G UC, four bars | Safari | 22:53:25 to 22:53:44, **19 s** | 7 | uploaded, played |
+
+For each one the size matched in the gallery row, in S3 and in a download (56,397,772 bytes), the file
+began with a QuickTime `ftyp` header, it was KMS-encrypted, and no unfinished multipart upload was left
+in either bucket. Between tests the owner deleted the previous copy so the duplicate check wouldn't skip
+the upload; those deletes reached the server (204). The WAF allowed every gallery request (10 GET, 6
+POST, 2 DELETE), from both browsers, and stored no cookie unredacted.
+
+**A small observation.** Tests 1 and 2 stored files of identical size whose SHA-256 differ (`5fc6…`,
+`5582…`). The likeliest cause is that iOS exports a fresh copy of the video for each upload with
+slightly different metadata; it isn't established. It isn't an upload fault: S3 checks each part's
+checksum as it arrives, and every size matched.
+
+**Teardown.** Profile 2 deleted (3 files). East's bucket was clean at once. West still showed the third
+file live for about 90 seconds after the delete (the delete came 83 s after the upload, so replication
+was still catching up); then it was hidden too. Robert's data from a restored copy of east (integrity
+`ok`): 689 entries, contacts 1 to 5, 9 users, media 4 ready and 37 deleted with none pending.
+
+**What fixed it.** The November failure was one 56 MB PUT that Safari's network stack dropped. Since
+0.7.1 a video over 20 MB is sent as 8 MiB parts straight to S3, each retried once, with the browser
+using `XMLHttpRequest` rather than `fetch` (`directUploadGalleryMedia` in `app/frontend/src/services/api.js`).

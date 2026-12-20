@@ -85,46 +85,35 @@ chains, no filler, no closing summary of the summary.
 - Cost: $49.45 in November; about $1.40 a day in December. WAF is the largest item.
 - Remote has only `master`. Deleted branch tips: `~/lp_deleted_branches_20261216.txt`.
 
-## 3. The next series of testing
+## 3. What is left
 
-In priority order. Each needs the owner's go-ahead where marked.
+The upload, delete and security series is **finished** (2026-12-19 and 12-20):
+`TESTING.md` sections 9 to 19, `SECURITY_REVIEW.md` section 13. What remains, in a
+sensible order. Each needs the owner's go-ahead.
 
-1. **Photo and video uploads on both regions. Do this first.** The plan is
-   `deploy/failover/UPLOAD_TESTS.md` (U1 to U17). Two defects come first:
-   - **West's WAF (backlog A1).** West lacks 3 of east's 4 body-rule COUNT
-     overrides; a body containing `<script>` gets 403 on west and 401 (reached the
-     app) on east. Show the owner before/after ACL JSON and a rollback command,
-     get a go-ahead, then apply.
-   - **Stuck video retry (backlog A5).** Fixed in code on
-     `fix/stale-pending-upload`; check whether it merged and deployed, then run U9.
-   **All done** (U2 on 2026-12-20) except a real phone video (backlog A4), which the owner
-   will do last, with you. `deploy/drill/upload_drill.py` is built. Results are in
-   `TESTING.md` sections 9 to 13. Findings: files deleted on east stayed in west (A7,
-   fixed; section 13), a video cut by a failover can't finish on the other region (A8, accepted),
-   and a file east made and a user deletes on west stayed in east (A9, fixed and
-   proven in section 16).
-2. **Backlog A9 and A10 are done and proven** (`TESTING.md` sections 15 and 16). U2 is
-   done; see the security finding it led to (`SECURITY_REVIEW.md` section 13: WAF logs
-   stored login tokens; fixed, and every session ended by rotating the JWT secret on
-   2026-12-20).
-3. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md`
-   section 2, option 1). S17 itself is closed as not testable; this is the
-   nearest substitute. Pause east, attach a temporary IAM deny-all-us-east-1
-   policy to the operator user, follow the runbook as in a real outage
-   (`SEED_FROM_WEST_COPY=1`, no `hold-east`), then remove the deny and fail back.
-   Production change: get a go-ahead.
-4. **Undo an aborted failover** with the owner record on
-   (`RELEASE_WITH_WEST_PRIMARY=1 release-east`, then `demote-west`). Checked with
-   stubs only; drill it once.
-5. **Scoped WAF exception (backlog A2)**, tested in both regions, so the body rules
-   can go back to BLOCK everywhere except the upload routes. Rerun U1 after.
-6. **After 2026-12-25 11:55 UTC:** `scripts/cleanup_test_data.sh` (dry run, show
-   the owner), then `--delete` with the owner's go-ahead.
+1. **After 2026-12-25 11:55 UTC: delete the old failover test data** (backlog A3).
+   `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`.
+2. **Scoped WAF body-rule exception** (backlog A2). Today four body rules are COUNT
+   for every path in both regions. Design a scope-down so they BLOCK everywhere except
+   the upload routes, test it in both regions, then rerun U1 and U5. Show before/after
+   ACL JSON and a rollback first.
+3. **Undo an aborted failover** with the owner record on
+   (`RELEASE_WITH_WEST_PRIMARY=1 release-east`, then `demote-west`). Checked with stubs
+   only; drill it once.
+4. **Admin-credential secret rotation** (`deploy/FOLLOW_UPS.md`). Needs
+   `ADMIN_FORCE_SYNC=1` for one deploy.
+5. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md` section 2,
+   option 1), the nearest substitute for the untestable S17.
+6. **Accepted, not fixed:** a video cut by a failover can't finish on the other region
+   (backlog A8); the retry works.
+7. **Feature work waiting on owner decisions:** backlog section B (Manager's Dashboard,
+   lineage bounties, lesson visibility, child-development questions). The delete-user
+   route already exists as the first piece of B1.
 
 How a production drill goes: `deploy/drill/RUNBOOK.md`. Budget about 45 minutes
 and under $1. The site is read-only about 5 minutes on failover and 10 to 14 on
-fail-back; tell the owner first. The upload drill (U13 to U16) took about 30
-minutes of work in all.
+fail-back; tell the owner first. A drill that also exercises uploads or deletes
+(`upload_drill.py`) takes about 30 minutes of work.
 
 ## 4. What this work found (so you don't repeat it)
 

@@ -141,7 +141,7 @@ invite parts are not built.
 `scripts/cleanup_test_data.sh` (dry run) then `--delete`. See
 `deploy/failover/NEXT.md` section 1.
 
-### A4. Confirm a real phone video uploads (owner)
+### A4. Confirm a real phone video uploads: DONE 2026-12-20
 
 **13 abandoned upload rows on Robert's profile: deleted 2026-12-19** with the
 owner's say-so (ids 12, 17, 20, 21, 22, 27 to 29, 34 to 38, left from the
@@ -152,9 +152,9 @@ shows items 1, 11, 19 and 41. A record of the 13 rows is in
 the retry fix makes that work.
 
 
-Multipart upload shipped in 0.7.1 and two synthetic 40 MiB uploads finished in
-production (CHANGELOG). The owner's original failing phone video, in Safari and
-DuckDuckGo, was never re-tried. Needs the owner and a real device.
+**Done 2026-12-20 (U24, `TESTING.md` section 19).** The owner's `IMG_2513.mov` (56 MB),
+the file that failed in November, uploaded from an iPhone in Safari on Wi-Fi, DuckDuckGo on
+Wi-Fi and Safari on 5G: about 20 seconds each, 7 parts, sizes matched, and it played.
 
 ## B. Needs an owner decision first
 

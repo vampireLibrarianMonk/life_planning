@@ -116,7 +116,7 @@ A1 and [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md).
   `eventType` fix and labelled "unknown". They could be re-applied; nobody has asked.
 - **Password change:** the standby accepts the old password for up to 15 s.
   Accepted (S18).
-- **Undoing an aborted failover** with the owner record on
-  (`RELEASE_WITH_WEST_PRIMARY=1`) is checked with stubs but not drilled.
+- **Undoing an aborted failover** with the owner record on (`RELEASE_WITH_WEST_PRIMARY=1`):
+  drilled in production on 2026-12-21 (`TESTING.md` section 21), passed.
 - **Background check interval** stays at 1 s (about $1 a month per guard); 5 s would
   be about $0.20 with a slower stop for a replaced container.

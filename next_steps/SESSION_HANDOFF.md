@@ -64,7 +64,7 @@ documents, then `next_steps/archive/`.
 **Writing style the owner wants**: plain, direct, short sentences; no em-dash
 chains, no filler, no closing summary of the summary.
 
-## 2. Production right now (verified 2026-12-20 16:10 EST, after the JWT rotation)
+## 2. Production right now (verified 2026-12-20 19:30 EST, after the aborted-failover drill)
 
 | | us-east-1 | us-west-2 |
 |---|---|---|
@@ -72,7 +72,7 @@ chains, no filler, no closing summary of the summary.
 | Image | `20261219-214254`, `sha256:7f57db1fd2c3…` | same |
 | Replica path | `life_plan.db-reconciled-20261220-012940` | follows the same path |
 | Write fence | generation 3 (after the 2026-12-20 restart) | not used |
-| Owner record | **E, version 16** (`writer-owner/owner.json`, west's DB bucket) | |
+| Owner record | **E, version 18** (`writer-owner/owner.json`, west's DB bucket) | |
 | Health checks | 6/6 | 6/6 |
 
 - Site: `https://life-planning.my-deployment.com`. Check with
@@ -95,11 +95,8 @@ sensible order. Each needs the owner's go-ahead.
    `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`.
 2. **Done 2026-12-20: scoped WAF body-rule exception** (A2; `SECURITY_REVIEW.md` §14).
    Optional follow-ups: show the RFI rule firing, and consider the SQLi rule set (A12).
-3. **Undo an aborted failover** with the owner record on
-   (`RELEASE_WITH_WEST_PRIMARY=1 release-east`, then `demote-west`). Checked with stubs
-   only; drill it once.
-4. **Admin-credential secret rotation** (`deploy/FOLLOW_UPS.md`). Needs
-   `ADMIN_FORCE_SYNC=1` for one deploy.
+3. **Done 2026-12-21: undo an aborted failover** (S23, `TESTING.md` section 21).
+4. **Done 2026-12-20: admin password rotated** (`SECURITY_REVIEW.md` section 15).
 5. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md` section 2,
    option 1), the nearest substitute for the untestable S17.
 6. **Accepted, not fixed:** a video cut by a failover can't finish on the other region

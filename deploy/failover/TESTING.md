@@ -65,6 +65,7 @@ fail-back (`drill.py verify`).
 | U23 | The same drill's writes | **PASS (prod)** | 12-19 | 524 attempts, 186 confirmed, **186 present, 0 lost**; 337 refused with 503 while read-only; one connection error (below). |
 | U24 | The owner's real phone video (`IMG_2513.mov`, 56 MB, the file that failed in November) from an iPhone: Safari on Wi-Fi, DuckDuckGo on Wi-Fi, Safari on 5G | **PASS (prod)** | 12-20 | All three uploaded in about 20 s (7 parts each), played on the phone, and matched in size in the database, S3 and a download. Section 19. |
 | U25 | WAF body rules scoped to the upload routes, both regions | **PASS (prod)** | 12-20 | XSS bodies to non-upload paths get 403; every upload path, a 9 KB note and a `<` in a note pass. RFI blocking is in place but not shown firing. Section 20. |
+| S23 | Undo an aborted failover with the owner record on (`hold-east`, `promote-west`, then `RELEASE_WITH_WEST_PRIMARY=1 release-east` and `demote-west`, west having taken no writes) | **PASS (prod)** | 12-20 | East back on the same prefix, record E; every table's row count unchanged; a write sent to west while it was still deployed as a writer got 503 from the owner record. Section 21. |
 
 | U2 | West's WAF logs requests, so a block on west can be named | **PASS (prod)** | 12-20 | West logging turned on; a blocked request was logged with its rule (`AWSCommonRules`). Credential headers are redacted in both regions. Section 17. |
 
@@ -709,3 +710,42 @@ Timeline, UTC:
 Afterwards both live ACLs equal the planned rules, both health checks 6/6, no unfinished upload, and
 Robert's data unchanged. The real phone upload (U24) ran an hour earlier with the old rules; the new
 rule exempts the gallery path it uses, so it is unaffected.
+
+## 21. S23: undo an aborted failover (2026-12-21, 00:11 to 00:26 UTC)
+
+The undo path had only been checked with stubs. This drill runs it in production: a failover is
+started and then abandoned before west takes any writes. No writer ran; a read-only probe recorded
+which region served `/api/health` every 5 s. Times are UTC.
+
+| Step | Time | Result |
+|---|---|---|
+| `hold-east` | 00:11:51 | site on west standby |
+| `promote-west` | 00:15:24 | record **W v17**, west primary on a new private prefix |
+| Check: did west take writes? | 00:19 | **0** write requests answered 2xx on west since promotion (west's app log); its prefix held only the initial snapshot and the fence file |
+| `RELEASE_WITH_WEST_PRIMARY=1 release-east` | 00:19:08 | record **E v18**, on east's **original** prefix; site on east |
+| Check: west still deployed as a writer | 00:22 | west `/api/health` 503 `not_owner`, fenced; **a write sent straight to west got 503** |
+| `demote-west` | 00:22:24; done 00:25:34 | west follows east again |
+
+**What the site did** (from the probe):
+
+| Window | Served by |
+|---|---|
+| 00:11:45 to 00:13:02 | east primary |
+| 00:13:07 to 00:15:15 | 503 from both: east held, west not yet answering for the site |
+| 00:15:20 to 00:17:28 | west standby (reads only) |
+| 00:17:33 to 00:19:14 | west primary |
+| 00:19:19 to 00:21:17 | 503: east releasing, west not the owner |
+| 00:21:22 onwards | east primary |
+
+So reads failed for about 2 minutes twice, and saves were unavailable from 00:11:51 to about 00:21:20,
+about 9.5 minutes. A real aborted failover would cost the same.
+
+**Data.** A restored copy of east's replica before and after (integrity `ok`): all 30 tables have the
+same row counts (992 rows in all), and the probe write sent to west was not stored. East is on the same
+prefix it started on (`life_plan.db-reconciled-20261220-012940`); owner record E v18; both health checks
+6/6.
+
+**The point of the drill: the owner record made the risky moment safe.** Between `release-east` and
+`demote-west`, both regions were deployed as writers. East owned the record; west read it within its
+1-second check, marked itself fenced, failed its health check, and refused a write. The runbook's rule
+still matters: use this undo only when west took no writes, or those writes would be lost.

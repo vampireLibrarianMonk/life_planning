@@ -82,7 +82,9 @@ Regional failover & fail-back (Route 53 health-checked DNS):
 - **Default-credential guard:** in AWS mode the app **refuses to boot** with the
   `admin`/`changeme` default (`config.get_admin_credentials` raises
   `RuntimeError` if the secret is missing); admin creds are sourced from Secrets
-  Manager and re-synced on boot. (Test: `tests/test_auth_hardening.py`.)
+  Manager. The account is created from the secret only if no admin exists; it is not
+  re-synced on every boot (that reverted in-app password changes), except for one deploy
+  with `ADMIN_FORCE_SYNC=1`. (Test: `tests/test_auth_hardening.py`.)
 - **Token storage (HARDENED 2026-10-27):** the JWT is now carried in an
   **httpOnly, `SameSite=strict`, `Secure` cookie** (`lp_auth`), so it is **not
   readable by JS** — an XSS can no longer exfiltrate it. The backend reads the
@@ -330,8 +332,8 @@ _Update 2026-10-27 — read-only verification done; one real finding surfaced._
    confirm the west replica key + that west can decrypt on failover, and the key
    policy is decrypt-to-role-only / no wildcards.
 3. **Secrets** — **JWT secret rotated 2026-12-20** (§13): new value with no `previous` key,
-   then both regions restarted, since the key is cached per process. The admin-credential
-   secret has not been rotated. Still open: a CloudTrail alert on `GetSecretValue` by any
+   then both regions restarted, since the key is cached per process. **Admin password rotated
+   2026-12-20** (§15). Still open: a CloudTrail alert on `GetSecretValue` by any
    non-instance principal.
 4. **IAM** — instance-role S3/KMS scoped (no `*`); `house-user` MFA + stale-key
    rotation; root MFA/no-root-keys; CloudTrail multi-region on. (Not unattended —
@@ -770,3 +772,27 @@ place, but no test has shown it firing.
 **Still not covered.** There is no SQL-injection rule set attached in either region. The app's
 queries are parameterised (SQLAlchemy); AWS's `AWSManagedRulesSQLiRuleSet` (200 units) would add a
 second layer. Not proposed here.
+
+---
+
+## 15. Admin password rotated (2026-12-20)
+
+`life-planning/admin-credentials` had not changed since 2026-10-31. Rotated with the owner's go-ahead,
+without the `ADMIN_FORCE_SYNC` deploy:
+
+1. Logged in as `admin` with the current secret and confirmed the account (id 1, role admin).
+2. Changed its password through the app's own `POST /api/auth/change-password`, which requires the
+   current password, to a new random 43-character value. That also bumps the account's
+   `token_version`, ending its other sessions.
+3. **Only after the app accepted the change**, stored the new value in the secret. The old version
+   stays as `AWSPREVIOUS`, which the app never reads. The west replica synced.
+
+Doing it in that order means the secret and the account can't disagree: if the app had refused, the
+secret would have stayed as it was. The new password was never printed or written to disk; the owner
+read it from Secrets Manager in a separate terminal.
+
+**Verified:** the new password logs in on east, and on west (which follows east's data); the old
+password gets 401; the drill tools, which read the secret, still log in.
+
+`ADMIN_FORCE_SYNC=1` remains the way to push a secret onto the account when the current password is
+unknown. It updates the first admin row, which is `admin` (id 1).

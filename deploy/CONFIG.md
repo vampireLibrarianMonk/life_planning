@@ -113,8 +113,10 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 - In `aws` mode the app **refuses to start** if the admin credential is still
   `admin`/`changeme`, so it can never be exposed with the default login.
-- In `aws` mode the admin credential is **re-synced from Secrets Manager on
-  every boot**, so rotating the secret rotates the login (idempotent).
+- In `aws` mode the admin account is **seeded from Secrets Manager only if no admin
+  exists**. A changed secret does not change the login by itself: rotate through the
+  app's change-password route and then update the secret (`deploy/FOLLOW_UPS.md`), or
+  set `ADMIN_FORCE_SYNC=1` for one deploy.
 - The JWT secret is never hardcoded; it is read from Secrets Manager in `aws`
   mode, once per process, so a rotation takes effect on restart
   (`deploy/FOLLOW_UPS.md` has the runbook).

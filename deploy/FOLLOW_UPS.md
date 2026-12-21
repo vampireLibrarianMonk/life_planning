@@ -100,8 +100,12 @@ Resource IDs: see git-ignored `.arn-env`.
       3. Prove it: a token from before must get 401 in both regions; a fresh login must work.
       For a rotation *without* logging everyone out, store `{"secret": new, "previous": old}`
       instead, then drop `previous` a day later.
-- [ ] **Admin-credential rotation.** `life-planning/admin-credentials` has not been
-      rotated. Rotating it needs `ADMIN_FORCE_SYNC=1` for one deploy (`main.py`).
+- [x] **Admin-credential rotation (DONE 2026-12-20).** Runbook, no deploy needed:
+      log in as `admin`, call `POST /api/auth/change-password` with the current and a new
+      random password, and **only if it returns 200** store the new value in
+      `life-planning/admin-credentials`. Check: new password logs in on both regions, the
+      old one gets 401. `ADMIN_FORCE_SYNC=1` for one deploy is the fallback when the
+      current password is unknown. `SECURITY_REVIEW.md` §15.
 - [x] **Rollback via immutable digest (DONE 2026-10-31, supersedes `:stable`).**
       The old plan (a movable `:stable` tag) is **incompatible with the now-
       IMMUTABLE ECR repo** and with the digest-promote deploy model. Rollback is

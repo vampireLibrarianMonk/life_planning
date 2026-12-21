@@ -122,6 +122,9 @@ the result, the loss count and the timeline in `TESTING.md`.
   `~/lp_drill_state.json`; they hold every record and timestamp.
 - **Read-only time:** the 2026-12-19 run (S1-style, with uploads) was about 5 min on
   failover and about 13.5 min on fail-back.
-- **Undo a failover in which west took no writes:**
-  `RELEASE_WITH_WEST_PRIMARY=1 ./deploy/failover_control.sh release-east`, then
-  `demote-west`. Check the writer log first: no 201 on `us-west-2`.
+- **Undo a failover in which west took no writes** (drilled 2026-12-21, `TESTING.md`
+  section 21): `RELEASE_WITH_WEST_PRIMARY=1 ./deploy/failover_control.sh release-east`,
+  then `demote-west`. Check first that west took no writes: no 201 on `us-west-2` in the
+  writer log, or no 2xx POST/PUT/PATCH/DELETE in west's app log since promotion. Expect
+  about 9.5 minutes without saves in all. West stays deployed as a writer until
+  `demote-west`, but the owner record makes it refuse writes (503).

@@ -9,6 +9,8 @@ Read next, in this order:
 1. `deploy/failover/STRATEGY.md`: how failover works and why (section 1 is one page).
 2. `deploy/failover/TESTING.md`: every test, its status, every defect found.
 3. `next_steps/02_backlog.md`: open work only.
+4. `deploy/SECURITY_REVIEW.md` sections 13 to 15: what changed in the security posture this
+   weekend (no credentials in logs, scoped WAF body rules, both secrets rotated).
 
 Trust order when sources disagree: the live system, then this file, then those
 documents, then `next_steps/archive/`.
@@ -87,23 +89,22 @@ chains, no filler, no closing summary of the summary.
 
 ## 3. What is left
 
-The upload, delete and security series is **finished** (2026-12-19 and 12-20):
-`TESTING.md` sections 9 to 19, `SECURITY_REVIEW.md` section 13. What remains, in a
-sensible order. Each needs the owner's go-ahead.
+The failover, upload, delete and security work is **finished** (2026-12-14 to 12-21):
+`TESTING.md` sections 1 to 21, `SECURITY_REVIEW.md` sections 13 to 15. The backlog was closed
+out on 2026-12-20; `next_steps/02_backlog.md` holds only open work. Each item needs the owner's
+go-ahead.
 
-1. **After 2026-12-25 11:55 UTC: delete the old failover test data** (backlog A3).
-   `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`.
-2. **Done 2026-12-20: scoped WAF body-rule exception** (A2; `SECURITY_REVIEW.md` §14).
-   Optional follow-ups: show the RFI rule firing, and consider the SQLi rule set (A12).
-3. **Done 2026-12-21: undo an aborted failover** (S23, `TESTING.md` section 21).
-4. **Done 2026-12-20: admin password rotated** (`SECURITY_REVIEW.md` section 15).
-5. **Optional: a drill with the operator locked out of us-east-1** (`NEXT.md` section 2,
-   option 1), the nearest substitute for the untestable S17.
-6. **Accepted, not fixed:** a video cut by a failover can't finish on the other region
-   (backlog A8); the retry works.
-7. **Feature work waiting on owner decisions:** backlog section B (Manager's Dashboard,
-   lineage bounties, lesson visibility, child-development questions). The delete-user
-   route already exists as the first piece of B1.
+1. **On or after 2026-12-25 11:55 UTC: delete the old failover test data** (backlog A3).
+   `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`. The only
+   scheduled item.
+2. **Optional security follow-ups:** show the WAF's RFI rule firing (A13); add AWS's SQLi rule
+   set (A12); a drill with the operator's IAM access to us-east-1 denied (C2, `NEXT.md`
+   section 2), the nearest substitute for the untestable S17.
+3. **Feature work waiting on owner decisions:** backlog section B (Manager's Dashboard, lineage
+   bounties, lesson visibility, child-development questions, shorter failover windows, finishing a
+   video cut by a failover). The delete-user route already exists as the first piece of B1.
+4. **Blocked:** SMS Center, on the owner's A2P 10DLC registration (C1).
+5. **Housekeeping:** cut version 0.8.0 with a ledger entry (backlog D; 43 PRs unversioned).
 
 How a production drill goes: `deploy/drill/RUNBOOK.md`. Budget about 45 minutes
 and under $1. The site is read-only about 5 minutes on failover and 10 to 14 on
@@ -123,5 +124,14 @@ Nearly every fix came from a drill that failed, not from reading code. Highlight
   production fails. Copy real payloads into tests.
 - Several "failures" were in the tests or tools themselves (stale labels, login
   limits, a probe that printed nothing). Check the tool before blaming the app.
+
+- Logs can hold credentials without anyone noticing: east's WAF log stored 136 session tokens
+  in a month. Look at what a log records before trusting it, and redact at the source.
+- A cloud setting can take minutes to apply (WAF redaction about 10 minutes, a WAF rule about
+  1 minute, a delete reaching west about 90 s). Check with a canary until it settles.
+- Never run an unbounded scan. A log search without a time limit hung for hours on 2026-12-20;
+  wrap every AWS call in `timeout` and give Logs Insights queries a deadline.
+- When a docs claim and the code disagree, the code wins: three security claims (session
+  length, admin re-sync, a URL token fallback) had been stale for weeks.
 
 Full list with fixes: `TESTING.md` section 4.

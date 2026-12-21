@@ -332,7 +332,8 @@ These were real bugs found while deploying — all fixed and committed:
    survives redeploys.
 5. **Security hardening** (post-review): security-headers middleware
    (CSP/HSTS/X-Frame/nosniff/Referrer), `/docs`+`/openapi` disabled in aws mode,
-   CORS locked to the app origin, JWT TTL 24h → 2h.
+   CORS locked to the app origin, JWT TTL 24h → 2h (later lengthened to 30 days,
+   commit `01f6e9d`; see `SECURITY_REVIEW.md` §2).
 
 ---
 

@@ -64,6 +64,7 @@ fail-back (`drill.py verify`).
 | U22 | The delete drill repeated with the A9 fix in `reconcile-to-east` (cases A to E) | **PASS (prod)** | 12-19 | After `reconcile-to-east`, and again after fail-back, **A was hidden in both buckets** (it had been live in east in U20). B and E stayed live, C and D were as before. The step found exactly one key and printed it. Section 16. |
 | U23 | The same drill's writes | **PASS (prod)** | 12-19 | 524 attempts, 186 confirmed, **186 present, 0 lost**; 337 refused with 503 while read-only; one connection error (below). |
 | U24 | The owner's real phone video (`IMG_2513.mov`, 56 MB, the file that failed in November) from an iPhone: Safari on Wi-Fi, DuckDuckGo on Wi-Fi, Safari on 5G | **PASS (prod)** | 12-20 | All three uploaded in about 20 s (7 parts each), played on the phone, and matched in size in the database, S3 and a download. Section 19. |
+| U25 | WAF body rules scoped to the upload routes, both regions | **PASS (prod)** | 12-20 | XSS bodies to non-upload paths get 403; every upload path, a 9 KB note and a `<` in a note pass. RFI blocking is in place but not shown firing. Section 20. |
 
 | U2 | West's WAF logs requests, so a block on west can be named | **PASS (prod)** | 12-20 | West logging turned on; a blocked request was logged with its rule (`AWSCommonRules`). Credential headers are redacted in both regions. Section 17. |
 
@@ -688,3 +689,23 @@ was still catching up); then it was hidden too. Robert's data from a restored co
 **What fixed it.** The November failure was one 56 MB PUT that Safari's network stack dropped. Since
 0.7.1 a video over 20 MB is sent as 8 MiB parts straight to S3, each retried once, with the browser
 using `XMLHttpRequest` rather than `fetch` (`directUploadGalleryMedia` in `app/frontend/src/services/api.js`).
+
+## 20. U25: WAF body rules scoped to the upload routes (2026-12-20, 23:16 to 23:55 UTC)
+
+Design, results table and the decision to leave the size rule in COUNT: `SECURITY_REVIEW.md` section 14.
+Timeline, UTC:
+
+| Step | Time |
+|---|---|
+| East COUNT (first version: size, XSS and RFI labels) | 23:16:56 |
+| Exercise 1: the new rule matched a 9 KB contact note, so the size label was dropped | 23:22 |
+| East COUNT (revised: XSS and RFI only) | 23:26:05 |
+| Exercise 2: new rule matched 0 of 94 requests; matched the XSS attack | 23:31 |
+| East BLOCK; XSS to login 403 from 23:40:30 | 23:39:25 |
+| Exercise 3: every upload and save passed; XSS in a note and a title 403 | 23:42 |
+| West COUNT; same exercise sent to west directly | 23:43:49 |
+| West BLOCK; XSS to login 403 from 23:51:10 | 23:50:03 |
+
+Afterwards both live ACLs equal the planned rules, both health checks 6/6, no unfinished upload, and
+Robert's data unchanged. The real phone upload (U24) ran an hour earlier with the old rules; the new
+rule exempts the gallery path it uses, so it is unaffected.

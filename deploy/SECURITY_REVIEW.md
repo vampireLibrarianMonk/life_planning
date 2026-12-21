@@ -25,11 +25,9 @@ can verify._
 >   month, which is why logs must never keep one (§13).
 > - **ECR is IMMUTABLE + digest-promote deploy** (TODO-8/14), not `:latest`
 >   auto-deploy.
-> - **WAF body-rule status is a live infrastructure concern, not settled
->   history.** The 2026-11-22 read-only verification found all four managed
->   body rules (`SizeRestrictions_BODY`, `CrossSiteScripting_BODY`,
->   `SQLi_BODY`, and `GenericRFI_BODY`) globally in `COUNT`; see the current
->   remediation note below.
+> - **WAF body rules are scoped to the upload routes since 2026-12-20 (§14).** The XSS
+>   and RFI body rules block on every path except the five that carry binary or signed
+>   bodies. `SizeRestrictions_BODY` stays COUNT everywhere, by decision.
 > See §12 "FINAL STATUS" for the full done-list.
 
 ---
@@ -417,10 +415,9 @@ _Owner approved working through the deferred list. Status below._
   the drill's "no divergence" claim downgraded to UNVERIFIED. **Still OPEN for
   owner:** whether to make fail-back *permanently* manual (a live Route 53
   change — left for explicit go-ahead).
-- ⏸️ **WAF body-rule Count overrides scoped to upload path (infra).** The
-  `SizeRestrictions_BODY`/`CrossSiteScripting_BODY` → Count overrides are still
-  web-ACL-wide; re-scoping them to the upload routes is an owner-side WAF edit.
-  (App-layer now has its own body-size cap, reducing the urgency.)
+- ✅ **WAF body-rule exception scoped to the upload routes (DONE 2026-12-20, §14).**
+  XSS and RFI body rules now block outside the upload routes in both regions.
+  `SizeRestrictions_BODY` stays COUNT everywhere: the app's own body-size cap does that job.
 - ⏸️ **`?token=` blob fallback + login token-in-body.** Left as-is pending owner
   call (low; the SPA no longer uses either path).
 
@@ -454,7 +451,8 @@ spot-checked directly before recording; confidence is noted.
   field-whitelist (non-admins may set only title/description/url/priority; forbid
   status + cost_cents) and make `status` an enum.
 
-- **HIGH (infra, drift) — WAF managed rules disabled in BOTH regions.**
+- **HIGH (infra, drift) — WAF managed rules disabled in BOTH regions.** *(Resolved
+  2026-12-20 for XSS and RFI; see §14.)*
   `SizeRestrictions_BODY` and `CrossSiteScripting_BODY` are set to **Count** (non-
   blocking) in the east AND west web ACLs. *Live-verified via `wafv2 get-web-acl`
   (byte-identical overrides both regions).* XSS-in-body + oversized-body managed
@@ -627,21 +625,11 @@ at that point in time.** Every item was verified live across both regions
 PyJWT, cookie-only tokens, rate-limiting, CSP, url/IDOR hardening) shipped,
 tested (68 backend tests), and deployed. Both regions RUNNING; 3 users verified.
 
-### Current WAF follow-up (verified 2026-11-22)
+### WAF follow-up (2026-11-22; resolved 2026-12-20)
 
-Read-only `wafv2 get-web-acl` inspection of east found `AWSCommonRules` with
-`SizeRestrictions_BODY`, `CrossSiteScripting_BODY`, `SQLi_BODY`, and
-`GenericRFI_BODY` all globally overridden to `COUNT`. This is deliberate
-operational compatibility for binary app uploads, but it is broader than the
-historical TODO-3 resolution and must not be represented as body inspection
-blocking outside uploads.
-
-Do not flip those overrides globally to `BLOCK`: ordinary buffered image and
-attachment uploads previously triggered the managed body signatures. The safe
-infra follow-up is a tested, dual-region WAF design that preserves AWS managed
-rule coverage for non-upload routes while applying only the necessary body-rule
-exception to the exact authenticated binary-upload routes. Validate it against
-the real upload flows and WAF logs before changing the live ACL.
+The 2026-11-22 inspection found four body-rule overrides to `COUNT` on every path. On
+2026-12-20 that was replaced by a scoped exception in both regions (§14). Of the four,
+`SQLi_BODY` was never a rule in the CommonRuleSet, so its override did nothing; it was removed.
 
 **Only remaining item is a GitHub UI toggle (owner):** enable branch protection
 on `master` requiring the CI checks (`gates`, `backend-tests`, `frontend`,
@@ -721,3 +709,64 @@ don't depend on this key (they are random tokens stored as hashes), so they were
 line with a share-link path, a `token=` URL, the cookie name or a Bearer header.
 
 **Effect on users:** everyone logs in again once.
+
+---
+
+## 14. WAF body rules scoped to the upload routes (2026-12-20)
+
+**Before.** In both regions the CommonRuleSet's `SizeRestrictions_BODY`, `CrossSiteScripting_BODY`
+and `GenericRFI_BODY` (plus a `SQLi_BODY` override that matched no rule) were COUNT on every path.
+They were opened in November because binary photo and video bytes look like markup to these rules.
+That left XSS and RFI in request bodies unblocked for the whole app.
+
+**After (owner-approved, both regions).** A new rule, `BodyRulesOutsideUploads`, at priority 3
+(right after the managed group): **BLOCK** a request whose body the managed group labelled as
+`CrossSiteScripting_Body` or `GenericRFI_Body`, **unless** the path is one of:
+
+| Path | Why exempt |
+|---|---|
+| ends with `/gallery/` | photo and video uploads (multipart) |
+| ends with `/attachments/` | event attachments (multipart) |
+| ends with `/avatar` | profile pictures (multipart) |
+| exactly `/api/profiles/restore` | profile restore (a zip) |
+| exactly `/api/email/events` | SES events via SNS: signature-verified and topic-allow-listed in the app; SES headers carry markup |
+
+The managed overrides stay, so the managed group only labels; the new rule does the blocking. The
+no-op `SQLi_BODY` override was removed. Capacity 951 to 973 units of 5,000.
+
+**Decision: `SizeRestrictions_BODY` stays COUNT everywhere.** The first count-stage run showed it
+matching an ordinary 9 KB contact note. The app's free-text fields (`Text` columns) have no length
+limit, and the app already caps request bodies itself (1 MB, 50 MB on upload routes; `main.py`).
+Blocking at 8 KB would refuse legitimate long notes, so the new rule was revised to match only XSS
+and RFI before it was ever set to BLOCK.
+
+**Rollout.** Each region went COUNT first, was checked, then BLOCK, east before west. Before-state,
+the staged rule files, apply scripts and rollback scripts are in `~/lp_waf_a2_20261220/` (mode 700).
+
+**Verified in production** (throwaway profile, then deleted; Robert's data unchanged):
+
+| Request | East | West (a standby: 503 means the WAF let it through) |
+|---|---|---|
+| Gallery photos 68 B, 2 MB, 24 MB, and one with `<script>`, SQL and URL text | 201 | 503 |
+| Video direct to S3 (20 MiB) | 200 | not sent |
+| Event attachment with `<script>` bytes | 201 | 503 |
+| Avatar, 2 MB plus `<script>` bytes | 200 | 503 |
+| Profile restore (a 2 MB zip) | 409, from the app (the profile still exists) | not sent |
+| Ordinary contact note containing `<` | 201 | 503 |
+| 9 KB contact note | 201 | 503 |
+| **`<script>` in a contact note** | **403** | **403** |
+| **`<img onerror>` in an entry title** | **403** | not sent |
+| **`<script>` in a login body** | **403** | **403** |
+| SNS-shaped body with markup to `/api/email/events` | passed the WAF; the app refused it (topic not allowed) | not sent |
+
+In the count stage the new rule matched 0 of 94 logged requests from the full upload and save
+exercise, and matched every XSS attack sent to a non-upload path. Blocking took about a minute to
+take effect after each change.
+
+**Not proven: the RFI half.** Four RFI-style bodies sent to login were not matched by
+`GenericRFI_BODY` (one was blocked by `EC2MetaDataSSRF_BODY`, which already blocks). The rule is in
+place, but no test has shown it firing.
+
+**Still not covered.** There is no SQL-injection rule set attached in either region. The app's
+queries are parameterised (SQLAlchemy); AWS's `AWSManagedRulesSQLiRuleSet` (200 units) would add a
+second layer. Not proposed here.

@@ -93,10 +93,8 @@ sensible order. Each needs the owner's go-ahead.
 
 1. **After 2026-12-25 11:55 UTC: delete the old failover test data** (backlog A3).
    `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`.
-2. **Scoped WAF body-rule exception** (backlog A2). Today four body rules are COUNT
-   for every path in both regions. Design a scope-down so they BLOCK everywhere except
-   the upload routes, test it in both regions, then rerun U1 and U5. Show before/after
-   ACL JSON and a rollback first.
+2. **Done 2026-12-20: scoped WAF body-rule exception** (A2; `SECURITY_REVIEW.md` §14).
+   Optional follow-ups: show the RFI rule firing, and consider the SQLi rule set (A12).
 3. **Undo an aborted failover** with the owner record on
    (`RELEASE_WITH_WEST_PRIMARY=1 release-east`, then `demote-west`). Checked with stubs
    only; drill it once.

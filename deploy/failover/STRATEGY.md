@@ -252,3 +252,4 @@ removes its own (A7).
 | 2026-12-19 | Treat the A9 fix as done after the second drill, not after the unit tests | The tests, the stubbed shell step and a check on the real buckets all passed before the drill; only the drill showed the step working inside a real fail-back |
 | 2026-12-20 | WAF logging in both regions, with `cookie`, `authorization` and `x-archive-token` redacted and 90-day retention; east's old log group deleted | East's log had stored 136 login tokens. Never record a credential (`SECURITY_REVIEW.md` section 13) |
 | 2026-12-20 | Rotate the JWT secret with no `previous` key, ending every session | A copy of a stored token could have worked until 2027-01-19; the owner chose a fresh login for everyone |
+| 2026-12-20 | WAF: block XSS and RFI body matches except on the upload routes; leave the size rule in COUNT | Closes most of the November hole; a 9 KB note tripped the size rule, and the app caps bodies itself |

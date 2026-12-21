@@ -12,7 +12,7 @@ redeploys take 3 to 10 minutes each.
 ## Before you start
 
 - A quiet time. The site is read-only for about 5 minutes on failover and about
-  10 minutes on fail-back.
+  10 to 14 minutes on fail-back (11.5 to 13.5 in the 2026-12-19 drills).
 - `set -a; . ./.arn-env; set +a`, then:
   - `./deploy/failover_control.sh status`: east primary, west standby, same digest,
     `HEALTH_FORCE_FAIL` unset.

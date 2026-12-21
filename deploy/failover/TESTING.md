@@ -2,9 +2,10 @@
 
 Every failover test, its result and its loss count. The design is in
 [`STRATEGY.md`](STRATEGY.md). Long write-ups of older drills are in
-`next_steps/archive/02_backlog_through_2026-12-19.md`; sections 7 and 8 below hold the two latest.
+`next_steps/archive/02_backlog_through_2026-12-19.md`. Sections 7 onward hold the drills
+from 2026-12-18 on, newest last (section 21).
 
-Last updated: 2026-12-19.
+Last updated: 2026-12-21.
 
 | Status | Meaning |
 |---|---|
@@ -110,16 +111,15 @@ no test notices does not count as tested.
 
 ## 3. Open items
 
-See [`NEXT.md`](NEXT.md) for each item, what it would take, and why it isn't done.
-1. Delete the test data after 2026-12-25 11:55 UTC (Object Lock):
-   `scripts/cleanup_test_data.sh --delete`.
-2. **Photo and video uploads on both regions**: the series in
-   [`UPLOAD_TESTS.md`](UPLOAD_TESTS.md) is **done**, including U2 (section 17) and the
-   owner's real phone video (U24, section 19). One defect it found is accepted, not
-   fixed: a video cut by a failover can't finish on the other region (backlog A8).
-   Files deleted on east staying in west was fixed (section 13). A delete made on west of a file that east made didn't reach east (section 14,
-   backlog A9): fixed, and proven in a second failover drill (section 16).
-3. S17, a true region loss: **closed as not testable** (see the table above).
+The failover, upload, delete and security series are done. What is left is in
+`next_steps/02_backlog.md`; [`NEXT.md`](NEXT.md) says why each failover item isn't done.
+
+1. Delete the test data on or after 2026-12-25 11:55 UTC (Object Lock):
+   `scripts/cleanup_test_data.sh`, then `--delete` (backlog A3).
+2. Accepted, not fixed: a video upload cut by a failover can't finish on the other region;
+   a retry works (U16; backlog B7).
+3. Optional: show the WAF's RFI rule firing (backlog A13); add AWS's SQLi rule set (A12).
+4. S17, a true region loss: **closed as not testable** (see the table above).
 
 ## 4. Defects found by testing
 
@@ -349,8 +349,8 @@ contacts 1 to 5, profile 1 media 4 ready and 37 deleted with none pending, no
 media for any other profile. **Users: 10, one more than the 9 before**, the
 throwaway read-only account.
 
-**Not run:** U2 (west WAF logging is off, so a WAF block there can't be named;
-east's is on), U13 to U16 (inside a planned failover). The 20 MiB and 40 MiB
+**Not run in this section:** U2 (west's WAF logging was off then; done 2026-12-20,
+section 17) and U13 to U16 (inside a planned failover; section 12). The 20 MiB and 40 MiB
 videos used the multipart path; the real phone video was done on 2026-12-20 (U24, section 19).
 
 ## 11. The leftover account removed (2026-12-19, 16:40 to 17:30 EST)

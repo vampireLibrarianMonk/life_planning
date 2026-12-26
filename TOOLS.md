@@ -92,7 +92,7 @@ CI always runs every check, so a skipped local gate is caught there.
 | `deploy/monitor.sh` | Watches service health and logs |
 | `deploy/west_delete_sync.py` | Keeps deletes final in west, one week behind east |
 | `deploy/west_deletes_to_east.py` | At fail-back, applies deletes made on west to east |
-| `scripts/cleanup_test_data.sh` | Deletes the locked failover test data, once Object Lock allows |
+| `scripts/cleanup_test_data.sh` | Deletes the failover test data once Object Lock allows (done 2026-12-26; kept for reference) |
 | `scripts/trivy_local.sh` | The CI image scan, run locally |
 | `scripts/pre_push_gate.sh` | The push gate |
 

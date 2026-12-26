@@ -37,40 +37,57 @@ if [ "$MODE" = "--delete" ]; then
 fi
 
 MODE="$MODE" LIVE="$live_prefix" python3 - "$DB_REPLICA_BUCKET" "$DB_REPLICA_BUCKET_WEST" "${TEST_PREFIXES[@]}" <<'PY'
-import json, os, subprocess, sys
+# One process, one boto3 client per region, retention read 16 at a time, deletes in batches of 1000.
+# (The first version started an AWS CLI process per object: about 10 minutes for 1,032 objects.)
+import os, sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+
+import boto3
 
 east, west, *prefixes = sys.argv[1:]
 delete = os.environ["MODE"] == "--delete"
+live = os.environ["LIVE"]
 now = datetime.now(timezone.utc)
 done = held = failed = 0
 held_until = None
 for bucket, region in ((east, "us-east-1"), (west, "us-west-2")):
+    s3 = boto3.client("s3", region_name=region)
+    keys = []
     for pfx in prefixes:
-        out = subprocess.check_output(["aws", "s3api", "list-objects-v2", "--bucket", bucket, "--region", region,
-                                       "--prefix", pfx, "--query", "Contents[].Key", "--output", "json"], text=True)
-        for key in json.loads(out) or []:
-            if not any(key.startswith(p) for p in prefixes) or key.startswith(os.environ["LIVE"]):
-                sys.exit(f"REFUSE: unexpected key {key}")
-            r = subprocess.run(["aws", "s3api", "get-object-retention", "--bucket", bucket, "--region", region,
-                                "--key", key, "--output", "json"], capture_output=True, text=True)
-            until = None
-            if r.returncode == 0:
-                until = datetime.fromisoformat(json.loads(r.stdout)["Retention"]["RetainUntilDate"].replace("Z", "+00:00"))
-            if until and until > now:
-                held += 1
-                held_until = max(held_until or until, until)
-                continue
-            if delete:
-                d = subprocess.run(["aws", "s3api", "delete-object", "--bucket", bucket, "--region", region, "--key", key],
-                                   capture_output=True, text=True)
-                if d.returncode == 0:
-                    done += 1
-                else:
-                    failed += 1
-            else:
-                done += 1
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=pfx):
+            keys += [o["Key"] for o in page.get("Contents", [])]
+    for key in keys:
+        if not any(key.startswith(p) for p in prefixes) or key.startswith(live):
+            sys.exit(f"REFUSE: unexpected key {key}")
+
+    def retain_until(key, s3=s3, bucket=bucket):
+        try:
+            return s3.get_object_retention(Bucket=bucket, Key=key)["Retention"]["RetainUntilDate"]
+        except s3.exceptions.ClientError as e:
+            if "NoSuchObjectLockConfiguration" in str(e) or "NoSuchKey" in str(e):
+                return None  # no retention set on this object
+            raise
+
+    with ThreadPoolExecutor(16) as pool:
+        untils = list(pool.map(retain_until, keys))
+    free = []
+    for key, until in zip(keys, untils):
+        if until and until > now:
+            held += 1
+            held_until = max(held_until or until, until)
+        else:
+            free.append(key)
+    if not delete:
+        done += len(free)
+        continue
+    for i in range(0, len(free), 1000):
+        batch = free[i : i + 1000]
+        r = s3.delete_objects(Bucket=bucket, Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True})
+        failed += len(r.get("Errors", []))
+        done += len(batch) - len(r.get("Errors", []))
 verb = "deleted" if delete else "deletable now (dry run)"
 print(f"{verb}: {done}   still locked: {held}" + (f" (until {held_until:%Y-%m-%d %H:%M} UTC)" if held_until else "")
       + (f"   failed: {failed}" if failed else ""))
+sys.exit(1 if failed else 0)
 PY

@@ -101,19 +101,15 @@ The failover, upload, delete and security work is **finished** (2026-12-14 to 12
 out on 2026-12-20; `next_steps/02_backlog.md` holds only open work. Each item needs the owner's
 go-ahead.
 
-1. **Due now: delete the old failover test data** (backlog A3). Unlocked since
-   2026-12-25 11:55 UTC. `scripts/cleanup_test_data.sh` (dry run; show the owner), then
-   `--delete`. The dry run takes several minutes: wrap it in `timeout` and run it in the
-   background.
-2. **Pillow advisory** (A14): remove its pip-audit exception once a fix is released.
-3. **Optional security follow-ups:** show the WAF's RFI rule firing (A13); add AWS's SQLi rule
+1. **Pillow advisory** (A14): remove its pip-audit exception once a fix is released.
+2. **Optional security follow-ups:** show the WAF's RFI rule firing (A13); add AWS's SQLi rule
    set (A12); a drill with the operator's IAM access to us-east-1 denied (C2, `NEXT.md`
    section 2), the nearest substitute for the untestable S17.
-4. **Feature work waiting on owner decisions:** backlog section B (Manager's Dashboard, lineage
+3. **Feature work waiting on owner decisions:** backlog section B (Manager's Dashboard, lineage
    bounties, lesson visibility, child-development questions, shorter failover windows, finishing a
    video cut by a failover). The delete-user route already exists as the first piece of B1.
-5. **Blocked:** SMS Center, on the owner's A2P 10DLC registration (C1).
-6. **Housekeeping:** cut version 0.8.0 with a ledger entry (backlog D; 46 PRs unversioned).
+4. **Blocked:** SMS Center, on the owner's A2P 10DLC registration (C1).
+5. **Housekeeping:** cut version 0.8.0 with a ledger entry (backlog D; 46 PRs unversioned).
 
 How a production drill goes: `deploy/drill/RUNBOOK.md`. Budget about 45 minutes
 and under $1. The site is read-only about 5 minutes on failover and 10 to 14 on

@@ -114,9 +114,7 @@ no test notices does not count as tested.
 The failover, upload, delete and security series are done. What is left is in
 `next_steps/02_backlog.md`; [`NEXT.md`](NEXT.md) says why each failover item isn't done.
 
-1. Delete the test data on or after 2026-12-25 11:55 UTC (Object Lock):
-   `scripts/cleanup_test_data.sh`, then `--delete` (backlog A3).
-2. Accepted, not fixed: a video upload cut by a failover can't finish on the other region;
+1. Accepted, not fixed: a video upload cut by a failover can't finish on the other region;
    a retry works (U16; backlog B7).
 3. Optional: show the WAF's RFI rule firing (backlog A13); add AWS's SQLi rule set (A12).
 4. S17, a true region loss: **closed as not testable** (see the table above).

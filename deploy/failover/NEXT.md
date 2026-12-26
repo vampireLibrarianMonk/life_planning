@@ -5,28 +5,25 @@ The failover design is complete for what this account can test (see
 would come next, what each would take, and why it hasn't been done. Written
 2026-12-19 from live checks; update it as items close.
 
-## 1. Delete the test data (blocked until 2026-12-25)
+## 1. Delete the test data: DONE 2026-12-26
 
-**What:** 1,032 objects, 682 MiB, left in the two DB buckets by the fence and
-owner-record tests (prefixes `life_plan.db-livetest-*`, `writer-fence-*`,
-`writer-owner-test/`). About $0.015 a month.
+On 2026-12-26 (08:55 EST) `scripts/cleanup_test_data.sh --delete` removed the 1,032 test objects
+(682 MiB; 495 in east, 537 in west) left by the fence and owner-record tests (prefixes
+`life_plan.db-livetest-*`, `writer-fence-*`, `writer-owner-test/`). All were past their 7-day Object
+Lock date (the last unlocked 2026-12-25 11:55 UTC), so nothing was bypassed.
 
-**Why not yet:** the DB buckets use S3 Object Lock in GOVERNANCE mode with 7-day
-retention, so each object can't be deleted until 7 days after it was written.
-Checked 2026-12-19: the oldest unlocks 2026-12-22 11:54 UTC, the newest
-2026-12-25 11:55 UTC. Object Lock could be bypassed (`--bypass-governance-retention`),
-but that would weaken the very protection that keeps the real replica safe, for
-a saving of under 2 cents.
+A delete on a versioned bucket only adds a delete marker. The data is now noncurrent
+(514 versions in east, 569 in west, plus the 495 and 537 delete markers) and the 60-day noncurrent
+lifecycle removes it around 2027-02-24. Until then, deleting a delete marker brings an object back.
 
-**How, after 2026-12-25 11:55 UTC:**
-```bash
-scripts/cleanup_test_data.sh            # dry run: counts deletable and still-locked objects
-scripts/cleanup_test_data.sh --delete   # asks for DELETE-TEST-DATA
-```
-The script touches only the three test prefixes, refuses if the live replica path
-could match one, and never bypasses Object Lock. A delete adds a delete marker; the
-60-day noncurrent lifecycle removes the data afterwards. Dry run on 2026-12-19:
-0 deletable, 1,032 locked until 2026-12-25 11:55 UTC.
+Checked after: no test object is listed in either bucket; the live replica
+(`life_plan.db-reconciled-20261220-012940`) still has 298 objects in each region, the same as before;
+both sites report healthy (east primary, west standby).
+
+The script was rewritten the same day: it ran one AWS CLI process per object and took over 8 minutes
+without finishing a dry run. It now uses one boto3 process and takes 9 s. The safety rules are unchanged
+(three test prefixes only, refuses a live-path key, never bypasses Object Lock, typed confirmation) and
+were mutation-checked.
 
 ## 2. A true loss of the us-east-1 region (S17): closed, cannot be done
 

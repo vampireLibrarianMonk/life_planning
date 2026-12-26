@@ -50,6 +50,9 @@ documents, then `next_steps/archive/`.
   running it.
 - `git add` new files **before** `pre-commit run --all-files` (it only checks
   tracked files), and run it **twice** (ruff-format rewrites on the first pass).
+- **The push hook runs the CI checks locally** (since 2026-12-26): about 2.5 minutes
+  when code changed, about 20 s for docs only. Run `pre-commit install` in a fresh
+  clone. Don't bypass it with `--no-verify`; if you must, say why.
 - The app allows **10 logins per 5 minutes per user**. Reuse one session when
   polling. `email_drill.py` and the Playwright `loginAsAdmin` helper already do.
 - `python3` on this machine is 3.10; the venv is `.venv-test` (3.12). Backend

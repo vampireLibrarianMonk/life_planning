@@ -213,7 +213,11 @@ private.
 
 - **Pre-commit security gate:** `detect-private-key`, **gitleaks**, **bandit**
   (Python SAST), **pip-audit** (Python CVEs), **npm audit** (frontend prod deps,
-  outage-tolerant), **hadolint** (Dockerfile), plus ruff/mypy.
+  outage-tolerant), **hadolint** (Dockerfile), plus ruff/mypy. **Since 2026-12-26 a
+  push hook** (`scripts/pre_push_gate.sh`) runs them over the whole repo plus the
+  backend tests and frontend build before anything leaves the machine. Before that
+  date no git hook was installed, so the hooks ran only when invoked by hand.
+  All tools: `TOOLS.md`.
 - **Tests:** backend suite incl. dedicated security tests
   (`test_auth_hardening`, `test_readonly_enforcement`, `test_child_development`,
   `test_delete_profile`, `test_storage`); Playwright a11y + walkthrough e2e.

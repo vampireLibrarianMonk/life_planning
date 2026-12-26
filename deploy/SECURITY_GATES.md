@@ -158,3 +158,6 @@ Nothing here has been run yet — these are the gates we will walk together.
 - The workload uses a scoped IAM role, never the long-lived `house-user` keys.
 - Every destructive or account-affecting action will be shown to you for
   explicit confirmation before it runs.
+- Nothing is pushed without passing the local gate (`scripts/pre_push_gate.sh`,
+  installed by `pre-commit install`), and nothing merges to `master` without the four
+  CI checks. See `TOOLS.md`.

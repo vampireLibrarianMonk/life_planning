@@ -1,6 +1,6 @@
 # Backlog
 
-Open work only. Closed out 2026-12-20. Finished items are archived word for word:
+Open work only. Closed out 2026-12-20; updated 2026-12-26. Finished items are archived word for word:
 [`archive/backlog_done_2026-12-19_to_20.md`](archive/backlog_done_2026-12-19_to_20.md)
 (2026-12-19 to 20) and [`archive/02_backlog_through_2026-12-19.md`](archive/02_backlog_through_2026-12-19.md)
 (everything before). Failover has its own documents in `deploy/failover/`; security in
@@ -8,11 +8,12 @@ Open work only. Closed out 2026-12-20. Finished items are archived word for word
 
 ## A. Ready, needs only the owner's go-ahead
 
-### A3. Delete the failover test data (on or after 2026-12-25 11:55 UTC)
+### A3. Delete the failover test data: DUE NOW (unlocked since 2026-12-25 11:55 UTC)
 
 1,032 objects, 682 MiB, from the October to December failover tests, under S3 Object Lock
-(GOVERNANCE, 7 days) in the two DB buckets. Checked 2026-12-20: 0 deletable, 1,032 locked until
-2026-12-25 11:55 UTC. `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`
+(GOVERNANCE, 7 days) in the two DB buckets. Last checked 2026-12-20: 0 deletable, 1,032 locked until
+2026-12-25 11:55 UTC. **Not yet re-run since the unlock date.** The dry run reads each object's lock
+one at a time and takes several minutes: run it with `timeout` and in the background. `scripts/cleanup_test_data.sh` (dry run; show the owner), then `--delete`
 (typed confirmation). It touches only the three test prefixes and never bypasses Object Lock.
 About $0.015 a month until then. `deploy/failover/NEXT.md` section 1.
 
@@ -29,6 +30,15 @@ The scoped body rule blocks both XSS and RFI matches outside the upload routes. 
 blocking in both regions; none of four RFI-style test bodies tripped `GenericRFI_BODY`
 (2026-12-20), so the RFI half is in place but unproven. Find a body AWS's rule matches, then
 confirm a 403. `SECURITY_REVIEW.md` section 14.
+
+### A14. Remove the Pillow advisory exception once Pillow ships a fix
+
+pip-audit's reviewed exceptions include **pillow GHSA-rr9w-vmjp-9cg9** (published 2026-12-22,
+medium): `ImageMath` integer divide can crash on a crafted image. No fixed release existed on
+2026-12-26, and the app never uses `ImageMath`. When a fixed Pillow is released, bump
+`Pillow==` in `app/backend/requirements.txt`, delete the `--ignore-vuln=GHSA-rr9w-vmjp-9cg9` line in
+`.pre-commit-config.yaml`, and confirm pip-audit passes. Check:
+`curl -s https://api.github.com/advisories/GHSA-rr9w-vmjp-9cg9` (`first_patched_version`).
 
 ## B. Needs an owner decision first
 
@@ -64,9 +74,11 @@ us-east-1 denied (`NEXT.md` section 2, option 1).
   hour (23 in the 24 hours to 2026-12-20 23:00 UTC). No data impact; noise only.
 - **3 old email messages stay "submitted"** (ids 1 to 3, all sent 2026-11-10, before the
   `eventType` fix). Their delivery events weren't applied then. Nobody has asked to correct them.
-- **Version**: `VERSION` says 0.7.1, from 2026-11-22; 43 PRs have merged since (#18 to #66), all
+- **Version**: `VERSION` says 0.7.1, from 2026-11-22; 46 PRs have merged since (#18 to #69), all
   unversioned. The ledger's history stops at PR #23. Cut 0.8.0, with a ledger entry, when convenient.
 - **Unexplained 2026-11-23 west crash** ("database disk image is malformed"). Likely a restore race
   that the follower design removed; every restore is now verified before serving.
+- **Untagged west WAF log group**: `aws-waf-logs-life-planning` in us-west-2 has no `project` tag, so
+  its cost (a few cents) shows as untagged in Cost Explorer. Tagging it is one command.
 - **Why three old avatars stayed** (A10, 2026-12-19): the avatar code deletes the old picture on
   replacement, so they should have gone. Removed; cause not established, may predate the current code.

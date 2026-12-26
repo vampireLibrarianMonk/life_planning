@@ -1,3 +1,12 @@
+# Install once per clone:  pre-commit install   (sets up BOTH hooks below)
+#   pre-commit : the hooks in this file, on the files being committed.
+#   pre-push   : scripts/pre_push_gate.sh, the same checks CI enforces (hooks over the whole repo,
+#                the backend tests, the frontend build). `git push --no-verify` bypasses it; CI is the backstop.
+default_install_hook_types: [pre-commit, pre-push]
+# Every hook below runs at commit time only, unless it says otherwise. Without this, all of
+# them would also run at push time, and then the gate would run them a second time.
+default_stages: [pre-commit]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -71,6 +80,11 @@ repos:
         #   pyasn1 PYSEC-2026-2263/3455/3456/3457 — fix (0.6.x) conflicts with
         #     python-jose's pyasn1<0.5 constraint; cannot upgrade without replacing
         #     python-jose. Revisit when python-jose relaxes the pin or is replaced.
+        #   pillow GHSA-rr9w-vmjp-9cg9 (published 2026-12-22, medium) — ImageMath integer
+        #     divide/modulo can trap on INT32_MIN / -1 from a crafted TIFF. NO fixed
+        #     release exists (affects <= 13.0.0, the latest). Not reachable here: the app
+        #     never imports ImageMath (it only opens an image, rotates by EXIF and makes a
+        #     thumbnail in routes/gallery.py). Recheck when Pillow ships a fix.
         # Re-evaluate quarterly (and before each deploy); remove IDs as fixes land.
         args:
           - "-r"
@@ -87,6 +101,7 @@ repos:
           - "--ignore-vuln=PYSEC-2026-3455"
           - "--ignore-vuln=PYSEC-2026-3456"
           - "--ignore-vuln=PYSEC-2026-3457"
+          - "--ignore-vuln=GHSA-rr9w-vmjp-9cg9"
         pass_filenames: false
 
   - repo: https://github.com/hadolint/hadolint
@@ -116,6 +131,14 @@ repos:
         entry: bash -c 'if grep -RInE "dangerouslySetInnerHTML|\.innerHTML|insertAdjacentHTML|document\.write" app/frontend/src; then echo "Raw-HTML sink found (see above) — use React escaping / a sanitizer instead."; exit 1; fi'
         files: ^app/frontend/src/.*\.(jsx?|tsx?)$
         pass_filenames: false
+      - id: pre-push-gate
+        name: pre-push gate (pre-commit + backend tests + frontend build, as CI)
+        language: system
+        entry: scripts/pre_push_gate.sh
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+        verbose: true
 
 # --------------------------------------------------------------------------
 # NOT wired as hooks (too heavy / need built artifacts) — run on demand:

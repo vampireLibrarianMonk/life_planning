@@ -120,6 +120,12 @@ cd ../backend
 >
 > Both venvs must use **Python 3.12** (the code uses `datetime.UTC`, which needs
 > 3.11+, and the image is `python:3.12-slim`).
+>
+> **Checks before you push.** Run `pre-commit install` once. It sets up a commit
+> hook (lint, types, secret and CVE scans) and a push hook
+> (`scripts/pre_push_gate.sh`) that runs the same checks CI requires, so a push
+> that would fail CI fails on your machine first. Every tool and when it runs:
+> [`TOOLS.md`](TOOLS.md).
 
 **Run the application:**
 
